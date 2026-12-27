@@ -27,7 +27,7 @@ export class Car {
   settle(phys, dt) {
     const s = Math.sin(this.heading), c = Math.cos(this.heading), a = this.len * 0.3, w = this.half * 0.8, y = this.y + 0.3;
     const f = phys.floor(this.x + s * a, this.z + c * a, y), b = phys.floor(this.x - s * a, this.z - c * a, y), l = phys.floor(this.x + c * w, this.z - s * w, y), r = phys.floor(this.x - c * w, this.z + s * w, y);
-    const ground = (f + b + l + r) / 4 + 0.07, k = Math.min(dt * 14, 1);
+    const ground = (f + b + l + r) / 4 + 0.04, k = Math.min(dt * 14, 1);
     if (this.y > ground + 0.12 && dt < 1) { this.vy -= GRAVITY * dt; this.y = Math.max(this.y + this.vy * dt, ground); } else { this.y += (ground - this.y) * Math.min(dt * 22, 1); this.vy = 0; }
     this.pitch += (-Math.atan2(f - b, a * 2) - this.pitch) * k;
     this.roll += (Math.atan2(l - r, w * 2) - this.roll) * k;
@@ -48,7 +48,7 @@ export class Car {
     if (input.throttle > 0) f += (f < -0.5 ? 14 : this.accel * Math.max(1 - (v / this.top) ** 2, 0)) * dt;
     if (input.throttle < 0) f -= (f > 0.5 ? 15 : f > -11 ? this.accel * 0.7 : 0) * dt;
     if (input.brake) f -= Math.sign(f) * Math.min(7 * dt, v);
-    if (!input.throttle) f -= Math.sign(f) * Math.min((0.7 + v * 0.05) * dt, v);
+    if (!input.throttle) f -= Math.sign(f) * Math.min((1.4 + v * 0.07) * dt, v);
     f += Math.sin(this.pitch) * GRAVITY * 0.7 * dt * (v > 0.4 || input.throttle ? 1 : 0);
     const max = 0.62 / (1 + v * 0.075);
     this.steer += (input.steer * max - this.steer) * Math.min(dt * 7, 1);
@@ -178,7 +178,7 @@ export class Traffic {
       car.vx = Math.sin(car.heading) * car.v; car.vz = Math.cos(car.heading) * car.v;
       car.x += car.vx * dt + (p.x - car.x) * pull; car.z += car.vz * dt + (p.z - car.z) * pull;
       if (Math.hypot(p.x - car.x, p.z - car.z) > 12) { car.x = p.x; car.z = p.z; car.heading = p.heading; }
-      if (dist < 200) car.settle(phys, dt); else { car.y = phys.terrain(car.x, car.z) + 0.07; car.pitch = car.roll = 0; }
+      if (dist < 200) car.settle(phys, dt); else { car.y = phys.terrain(car.x, car.z) + 0.04; car.pitch = car.roll = 0; }
       car.sync(dt);
     }
   }
@@ -202,14 +202,17 @@ export function sportsCar(gltf) {
   inner.traverse((o) => { if (/^Wheel(Front|Rear)(L|R)$/.test(o.name)) found.push(o); if (o.isMesh) o.castShadow = !/Glass/.test(o.material.name); });
   const front = found.filter((o) => /Front/.test(o.name)), z = front.reduce((a, o) => a + o.getWorldPosition(v).z, 0);
   if (z < 0) { inner.rotation.y += Math.PI; group.updateMatrixWorld(true); }
-  box.setFromObject(inner);
-  inner.position.y -= box.min.y; group.updateMatrixWorld(true);
+  // The model was posed with its front wheels turned; copy the straight rear ones.
+  for (const o of front) o.quaternion.copy(found.find((q) => q.name === o.name.replace('Front', 'Rear')).quaternion);
+  group.updateMatrixWorld(true);
+  box.makeEmpty(); found.forEach((o) => box.expandByObject(o, true));
+  inner.position.y -= box.min.y; inner.position.z -= box.getCenter(v).z; group.updateMatrixWorld(true);
   let r = 0.36;
   for (const o of found) {
     const pivot = new THREE.Group(), mesh = new THREE.Group();
-    box.setFromObject(o); box.getCenter(pivot.position); r = (box.max.y - box.min.y) / 2;
+    box.setFromObject(o, true); box.getCenter(pivot.position); r = (box.max.y - box.min.y) / 2;
     group.add(pivot); pivot.add(mesh); group.updateMatrixWorld(true); mesh.attach(o);
     wheels.push({ pivot, mesh, front: /Front/.test(o.name), side: 1 });
   }
-  return new Car({ group, body, wheels, T: { ...TYPES.sedan, len: 4.5, half: 0.98, r } }, 'sports');
+  return new Car({ group, body, wheels, T: { ...TYPES.sedan, len: 4.4, half: 1.08, r } }, 'sports');
 }
