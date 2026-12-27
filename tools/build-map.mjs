@@ -117,6 +117,9 @@ const AREA = { wood: 'wood', forest: 'wood', scrub: 'wood', park: 'park', garden
 const q = (pts) => pts.flatMap(([x, z]) => [Math.round(x * 10), Math.round(z * 10)]); // decimetres
 const area2 = (p) => p.reduce((s, [x, z], i) => { const [a, b] = p[(i + 1) % p.length]; return s + x * b - a * z; }, 0);
 
+// A few ways are tagged with signpost text and not a street name; the one called Peshawar is part of Faisal Avenue.
+const roadName = (n) => (n === 'Peshawar' ? 'Faisal Avenue' : /^(U Turn|Exit )/.test(n) ? '' : n);
+
 function buildFeatures(elements) {
   const map = { buildings: [], roads: [], areas: [], streams: [] };
   for (const e of elements) {
@@ -127,7 +130,7 @@ function buildFeatures(elements) {
       let p = g.map(toXZ);
       if (t.highway) {
         if (/proposed|construction|elevator/.test(t.highway)) continue;
-        map.roads.push({ k: t.highway, n: t['name:en'] || t.name || '', o: t.oneway === 'yes' || t.junction === 'roundabout' ? 1 : 0, l: +t.lanes || 0, y: +t.layer || 0, p: q(p) });
+        map.roads.push({ k: t.highway, n: roadName(t['name:en'] || t.name || ''), o: t.oneway === 'yes' || t.junction === 'roundabout' ? 1 : 0, l: +t.lanes || 0, y: +t.layer || 0, p: q(p) });
       } else if (t.waterway) {
         map.streams.push({ k: t.waterway, p: q(p) });
       } else if (e.id === MOSQUE_ID) {
@@ -149,6 +152,34 @@ function buildFeatures(elements) {
     }
   }
   return map;
+}
+
+// Cuts drivable roads into the hillside: ground near a road takes the height of the road's centre line.
+function benchRoads(map, data) {
+  const src = Float32Array.from(data), best = new Float32Array(N * N).fill(1e9), level = new Float32Array(N * N);
+  const at = (x, z) => {
+    const fx = Math.min(Math.max((x + HALF) / CELL, 0), N - 1.001), fz = Math.min(Math.max((z + HALF) / CELL, 0), N - 1.001), i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = j * N + i;
+    return (src[k] * (1 - u) + src[k + 1] * u) * (1 - v) + (src[k + N] * (1 - u) + src[k + N + 1] * u) * v;
+  };
+  for (const r of map.roads) {
+    if (!/^(primary|secondary|tertiary|residential|unclassified|living_street|service)(_link)?$/.test(r.k)) continue;
+    for (let i = 0; i + 3 < r.p.length; i += 2) {
+      const [ax, az, bx, bz] = r.p.slice(i, i + 4).map((v) => v / 10), steps = Math.ceil(Math.hypot(bx - ax, bz - az) / 3) || 1;
+      for (let s = 0; s <= steps; s++) {
+        const x = ax + ((bx - ax) * s) / steps, z = az + ((bz - az) * s) / steps, ci = Math.round((x + HALF) / CELL), cj = Math.round((z + HALF) / CELL);
+        for (let dj = -2; dj <= 2; dj++) for (let di = -2; di <= 2; di++) {
+          const gi = ci + di, gj = cj + dj;
+          if (gi < 0 || gj < 0 || gi >= N || gj >= N) continue;
+          const d = Math.hypot(gi * CELL - HALF - x, gj * CELL - HALF - z), k = gj * N + gi;
+          if (d < best[k]) { best[k] = d; level[k] = at(x, z); }
+        }
+      }
+    }
+  }
+  for (let k = 0; k < src.length; k++) {
+    const t = Math.min(Math.max((best[k] - 20) / 16, 0), 1);
+    data[k] = Math.round(level[k] * (1 - t) + src[k] * t);
+  }
 }
 
 // Western sectors have mapped streets but almost no mapped houses. Line those streets with plausible plots.
@@ -195,6 +226,7 @@ if (process.argv[1]?.endsWith('build-map.mjs')) {
   ]);
   const map = buildFeatures(JSON.parse(osm).elements);
   const generated = fillHouses(map);
+  benchRoads(map, h.data);
   Object.assign(map, { half: HALF, cell: CELL, n: N, base: h.base });
   fs.mkdirSync('public/data', { recursive: true });
   fs.writeFileSync('public/data/map.json', JSON.stringify(map));
