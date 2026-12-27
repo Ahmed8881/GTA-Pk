@@ -1,0 +1,29 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #9fb4c0; color: #f7f4ec; font: 16px/1.45 "Segoe UI", system-ui, sans-serif; }
+#view { position: fixed; inset: 0; width: 100%; height: 100%; outline: 0; }
+
+#login { position: fixed; left: clamp(20px, 7vw, 110px); top: 50%; width: min(340px, calc(100vw - 40px)); translate: 0 -50%; padding: 30px; background: rgb(20 30 34 / .82); border-radius: 6px; border-top: 4px solid #d8a83c; }
+#login h1 { margin: 0; font-size: 40px; font-weight: 600; line-height: 1.1; }
+#login p { margin: 6px 0 22px; color: #c8d0cf; }
+#login label { display: block; margin-bottom: 14px; font-size: 14px; }
+#login input { display: block; width: 100%; margin-top: 5px; padding: 11px 12px; font: inherit; color: #14201f; background: #f7f4ec; border: 2px solid transparent; border-radius: 4px; }
+#login input:focus-visible, button:focus-visible { outline: 3px solid #d8a83c; outline-offset: 1px; }
+#login #error { min-height: 22px; margin: 0 0 8px; color: #ffb4a4; font-size: 14px; }
+button { width: 100%; padding: 13px; font: 600 16px "Segoe UI", system-ui, sans-serif; color: #1c1605; background: #d8a83c; border: 0; border-radius: 4px; cursor: pointer; }
+button:disabled { background: #7d8584; cursor: progress; }
+
+#hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 3px #000; }
+.login #hud, body:not(.login) #login { display: none; }
+#map { position: absolute; left: 22px; bottom: 22px; width: 200px; height: 200px; border-radius: 50%; border: 3px solid rgb(20 30 34 / .85); }
+#speed { position: absolute; right: 28px; bottom: 24px; font-size: 18px; }
+#speed b { font-size: 58px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+#place { position: absolute; left: 240px; bottom: 26px; font-size: 21px; font-weight: 600; }
+#hint { position: absolute; left: 50%; bottom: 17%; translate: -50%; padding: 7px 16px; background: rgb(20 30 34 / .75); border-radius: 4px; }
+#hint:empty { display: none; }
+#keys { position: absolute; left: 0; right: 0; top: 14px; text-align: center; font-size: 14px; }
+#keys b { color: #f0c866; }
+#resume { position: fixed; inset: 0; margin: auto; width: 290px; height: 56px; }
+#credit { position: fixed; right: 8px; top: 6px; font-size: 11px; opacity: .75; }
+#credit a { color: inherit; }
+body:not(.login) #credit { top: auto; bottom: 4px; }
+@media (max-width: 700px) { #map { width: 130px; height: 130px; } #place { left: 170px; font-size: 16px; } #keys { padding: 0 12px; } }
