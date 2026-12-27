@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { Physics } from './physics.js';
 import { Roads } from './roads.js';
 import { buildWorld } from './world.js';
 import { buildMosque, toWorld, toLocal, APEX } from './mosque.js';
-import { makeCar, PAINTS } from './carmodel.js';
-import { Car, Traffic, sportsCar } from './cars.js';
+import { dress } from './dress.js';
+import { makeVehicle, Traffic, sportsCar } from './cars.js';
 import { Player, Crowd } from './people.js';
 import { Audio } from './audio.js';
 import { Effects } from './effects.js';
@@ -20,7 +21,7 @@ renderer.shadowMap.enabled = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.5;
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.25, 7500);
-const game = { scene, camera, renderer, cars: [], audio: new Audio(), frustum: new THREE.Frustum(), playing: false, paused: false, view: { yaw: 0, pitch: 0.12, dist: 4, idle: 9 } };
+const game = { scene, camera, renderer, cars: [], bodies: [], audio: new Audio(), frustum: new THREE.Frustum(), playing: false, paused: false, view: { yaw: 0, pitch: 0.12, dist: 4, idle: 9 } };
 if (import.meta.env.DEV) window.game = game;
 
 let ratio = Math.min(devicePixelRatio, 1.5);
@@ -75,7 +76,7 @@ async function get(url, kind) {
 
 async function load() {
   const gl = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder), model = (n) => gl.loadAsync(`models/${n}.glb`);
-  const [map, raw, sports, ...people] = await Promise.all([get('data/map.json', 'json'), get('data/height.bin', 'arrayBuffer'), model('sports'), model('player'), model('ped1'), model('ped2'), model('ped3')]);
+  const [map, raw, sports, ...people] = await Promise.all([get('data/map.json', 'json'), get('data/height.bin', 'arrayBuffer'), model('sports'), model('player'), model('ped1'), model('ped2'), model('ped3'), model('ped4')]);
   const phys = new Physics(map, Float32Array.from(new Uint16Array(raw), (v) => v / 50)), roads = new Roads(map.roads);
   Object.assign(game, { map, phys, roads });
   makeSky();
@@ -87,19 +88,29 @@ async function load() {
   // The sky barely lights the world, or shadows wash out, but shiny things still need a bright reflection of it.
   const shiny = (root, k) => root.traverse((o) => { if (o.material?.isMeshStandardMaterial) { o.material.envMap = scene.environment; o.material.envMapIntensity = k; } });
   shiny(game.mosque.root, 0.3);
-  game.addCar = (car) => { game.cars.push(car); scene.add(car.group); shiny(car.group, 0.55); return car; };
+  game.addCar = (car) => { game.cars.push(car); game.bodies.push(car); if (car.rear) game.bodies.push(car.rear); scene.add(car.group); shiny(car.group, 0.55); return car; };
 
   const park = (car, x, z, heading) => game.addCar(car).place(x, z, heading, phys);
   park(sportsCar(sports), 178, 106, 0.25);
-  park(new Car(makeCar('sedan', PAINTS[0]), 'sedan'), 184, 104, 0.25);
-  park(new Car(makeCar('hatch', PAINTS[5]), 'hatch'), 172, 108, 0.25);
-  park(new Car(makeCar('suv', PAINTS[4]), 'suv'), 190, 102, 0.25);
-  const lot = (n, x, z, dx, dz, heading) => { for (let i = 0; i < n; i++) { const type = ['sedan', 'hatch', 'suv', 'hatch', 'sedan'][i % 5]; if (i % 4 !== 3) park(new Car(makeCar(type, PAINTS[(i * 4 + 1) % PAINTS.length]), type), x + dx * i, z + dz * i, heading); } };
+  const bay = (type, n, x, z, heading) => park(makeVehicle(type, n), x, z, heading);
+  bay('mehran', 0, 184, 104, 0.25); bay('sedan', 0, 172, 108, 0.25); bay('suv', 4, 190, 102, 0.25);
+  bay('cd70', 0, 167.5, 109, 0.25); bay('cg125black', 0, 165.8, 109.5, 0.25); bay('cg125', 0, 164.1, 110, 0.25); bay('cd70black', 0, 162.4, 110.5, 0.25);
+  const lot = (n, x, z, dx, dz, heading) => { for (let i = 0; i < n; i++) { if (i % 4 !== 3) bay(['mehran', 'sedan', 'hatch', 'mehran', 'van', 'cd70'][i % 6], i * 4 + 1, x + dx * i, z + dz * i, heading); } };
   lot(9, -88, 188, 1.0, 5.4, 1.35);
   lot(9, 90, -168, 10, -2.6, 0.25);
 
-  const clips = people[0].animations, models = people.map((p) => p.scene);
-  game.player = new Player(models[0], clips);
+  // Everyone in Pakistani clothes; the same few bodies in different colours read as many people.
+  const clips = people[0].animations, [own, a, b, lady, d] = people.map((p) => p.scene), wear = (m, o, data) => Object.assign(dress(m, o), { userData: data || {} });
+  const F = { female: true };
+  game.look = dress(own, { kameez: 0xe9e6dc, vest: 0x1d2430 });
+  const models = [
+    wear(a, { kameez: 0xf0eee8, cap: 0xf7f7f4 }, { mosque: true }), wear(b, { skin: 0xd9ac86, kameez: 0xb9c4cc, cap: 0xf7f7f4 }, { mosque: true }), wear(d, { kameez: 0xd9ccb2, vest: 0x3a3128, cap: 0xf7f7f4 }, { mosque: true }),
+    wear(a, { kameez: 0x6f7f8c }), wear(lady, { kameez: 0xa8324a, shalwar: 0xf0e6d8, dupatta: 0xf0dcc4, female: true }, F), wear(d, { kameez: 0xece8de }), wear(b, { skin: 0xd9ac86, kameez: 0x8a7a5e, vest: 0x26221d }),
+    wear(lady, { kameez: 0x1f7a6d, dupatta: 0xe7b84a, female: true }, F), wear(d, { kameez: 0x4c5a47 }), wear(b, { skin: 0xd9ac86, kameez: 0x2c3e57 }), wear(lady, { kameez: 0x3b4a86, shalwar: 0x3b4a86, dupatta: 0xd9dbe8, female: true }, F),
+  ];
+  // Motorcyclists: helmets on most, as the Islamabad police insist.
+  game.riders = [[models[3], 0xb3161b], [models[5], 0x17181a], [models[6], 0], [models[8], 0xe8e8e8], [models[9], 0x20345c]].map(([m, helmet]) => Object.assign(clone(m), { userData: { helmet } }));
+  game.player = new Player(game.look, clips);
   scene.add(game.player.group);
   game.traffic = new Traffic(game, 26);
   game.crowd = new Crowd(game, models, clips, 20);
@@ -161,12 +172,13 @@ $('#login').addEventListener('submit', async (e) => {
 
 // ---- Getting in and out ----
 function nearestCar() {
-  let best = null, d = 4;
-  for (const c of game.cars) { const q = Math.hypot(c.x - game.player.x, c.z - game.player.z); if (c.group.visible && q < d && Math.abs(c.y - game.player.y) < 2) { d = q; best = c; } }
+  let best = null, d = 2.2;
+  for (const c of game.cars) { const q = Math.hypot(c.x - game.player.x, c.z - game.player.z) - c.len / 2; if (c.group.visible && q < d && Math.abs(c.y - game.player.y) < 2) { d = q; best = c; } }
   return best;
 }
 function enterCar(car) {
   Object.assign(car, { mode: 'player', nudge: null });
+  if (car.bike) car.mount(game.look);
   game.car = car;
   game.player.group.visible = false;
   Object.assign(game.view, { yaw: car.heading, idle: 9, pitch: 0.16 });
@@ -178,12 +190,13 @@ function leaveCar(force) {
   if (!car || (!force && Math.abs(car.speed) > 7)) return;
   const p = game.player, s = Math.sin(car.heading), c = Math.cos(car.heading);
   // Right-hand drive: step out on the right unless something is in the way.
-  for (const side of [-1, 1]) {
+  for (const side of car.bike || car.type === 'bus' ? [1, -1] : [-1, 1]) {
     p.x = car.x + c * side * (car.half + 0.6); p.z = car.z - s * side * (car.half + 0.6); p.y = game.phys.floor(p.x, p.z, car.y + 0.3);
     if (!game.phys.blocked(p.x, p.z, p.y + 1)) break;
   }
   Object.assign(p, { heading: car.heading, v: 0, vy: 0, grounded: true });
   Object.assign(car, { mode: 'parked', vx: 0, vz: 0 });
+  if (car.bike) { car.mount(null); car.stand(); }
   p.group.visible = true;
   game.car = null;
   game.audio.engine(false, 0, 0, 1); game.audio.horn(false); game.audio.door();
@@ -199,13 +212,14 @@ function follow(dt) {
   const first = v.first;
   if (!car) t.group.visible = !first;
   camera.near = first ? 0.08 : 0.25;
-  if (car) car.body.visible = !(first && car.type !== 'sports');
+  if (car) car.body.visible = !(first && car.type !== 'sports' && !car.bike);
+  if (car?.rider) for (const m of car.rider.children) if (/head|opacity/.test(m.material.name)) m.visible = !first;
   if (first) {
-    if (car && v.idle > 1.2) { const d = Math.atan2(Math.sin(car.heading - v.yaw), Math.cos(car.heading - v.yaw)); v.yaw += d * (1 - Math.exp(-7 * dt)); v.pitch += (0.04 - v.pitch) * (1 - Math.exp(-3 * dt)); }
+    if (car && v.idle > 1.2) { const d = Math.atan2(Math.sin(car.heading - v.yaw), Math.cos(car.heading - v.yaw)); v.yaw += d * (1 - Math.exp(-7 * dt)); v.pitch += ((car.bike ? 0.3 : 0.04) - v.pitch) * (1 - Math.exp(-3 * dt)); }
     const s = Math.sin(t.heading), c = Math.cos(t.heading);
     v.bob = (v.bob || 0) + (car ? 0 : t.v * dt * (t.v > 3 ? 2.5 : 4.25));
     const k = car ? 0 : Math.min(t.v / 2, 1), up = Math.sin(v.bob * 2) * 0.022 * k, sway = Math.sin(v.bob) * 0.014 * k;
-    const seat = car ? [car.T.half * 0.42, car.type === 'sports' ? 0.98 : car.T.cab[5] * 0.8, car.type === 'sports' ? 0.1 : 0.12] : [0, 1.66 + up, 0.12];
+    const seat = car?.bike ? [0, car.T.seat + 0.74, -0.06] : car?.type === 'bus' ? [0.7, 2.1, car.T.seatZ] : car ? [car.T.half * 0.42, car.type === 'sports' ? 0.98 : car.T.cab[5] * 0.8, car.type === 'sports' ? 0.1 : 0.12] : [0, 1.66 + up, 0.12];
     camera.position.set(t.x - c * seat[0] + s * seat[2] - Math.cos(v.yaw) * sway, t.y + seat[1], t.z + s * seat[0] + c * seat[2] + Math.sin(v.yaw) * sway);
     aim.set(camera.position.x + Math.sin(v.yaw) * Math.cos(v.pitch), camera.position.y - Math.sin(v.pitch), camera.position.z + Math.cos(v.yaw) * Math.cos(v.pitch));
     camera.up.set(0, 1, 0);
@@ -221,7 +235,7 @@ function follow(dt) {
     const back = car.heading + (car.speed < -2 ? Math.PI : 0), d = Math.atan2(Math.sin(back - v.yaw), Math.cos(back - v.yaw));
     v.yaw += d * Math.min(dt * 3, 1); v.pitch += (0.16 - v.pitch) * Math.min(dt * 2, 1);
   }
-  const high = car ? 1.25 : 1.55, far = car ? v.dist + 2.6 + Math.abs(car.speed) * 0.035 : v.dist, cp = Math.cos(v.pitch);
+  const high = car ? (car.type === 'bus' ? 2.6 : 1.25) : 1.55, far = car ? v.dist + (car.bike ? 0.4 : 2.6) + Math.max(car.len - 5, 0) * 0.9 + Math.abs(car.speed) * 0.035 : v.dist, cp = Math.cos(v.pitch);
   const dx = -Math.sin(v.yaw) * cp, dy = Math.sin(v.pitch), dz = -Math.cos(v.yaw) * cp;
   aim.set(t.x, t.y + high, t.z);
   let d = 0.4;
@@ -266,7 +280,8 @@ function hud(dt) {
   if (game.car) speedNum.textContent = Math.round(Math.hypot(game.car.vx, game.car.vz) * 3.6);
   const near = game.roads.nearest(t.x, t.z, (r) => r.n);
   placeEl.textContent = Math.hypot(t.x - 70, t.z + 25) < 170 ? 'Faisal Mosque' : near.gap < 6 ? near.road.n : t.z < -350 ? 'Margalla Hills' : 'Islamabad';
-  hint.textContent = game.car ? '' : nearestCar() ? 'Press E to drive' : '';
+  const by = !game.car && nearestCar();
+  hint.textContent = by ? `Press E to ${by.bike ? 'ride' : 'drive'} the ${by.T.name}` : '';
 }
 
 // ---- Main loop ----

@@ -1,16 +1,33 @@
 // Player driving, ambient traffic and parked cars.
 import * as THREE from 'three';
 import { makeCar, blurRim, PAINTS, TYPES } from './carmodel.js';
+import { makeBike, BIKES } from './bike.js';
+import { makeBus } from './bus.js';
+import { seatRider } from './rider.js';
 
-const GRAVITY = 9.8, WHEELBASE = 2.7;
+const GRAVITY = 9.8;
 // top speed (m/s), acceleration, grip
-const FEEL = { sports: [68, 11, 9], sedan: [48, 5.2, 7], hatch: [38, 4.4, 7], suv: [47, 5.4, 6], van: [31, 3.8, 6] };
+const FEEL = { sports: [68, 11, 9], sedan: [48, 5.2, 7], hatch: [38, 4.4, 7], suv: [47, 5.4, 6], van: [28, 3.2, 6], mehran: [36, 3.7, 7], cd70: [24, 2.7, 9], cg125: [31, 3.7, 9], bus: [23, 1.7, 7] };
+const PAINT = { van: [0xf2f2ef], mehran: [0xf1f1ee, 0xb9bdc0, 0xf1f1ee, 0x8e9499, 0x8c1518, 0x20345c] };
+
+export function makeVehicle(type, n = 0) {
+  if (BIKES[type]) return new Car(makeBike(type), type.replace('black', ''));
+  if (/^(green|blue|red)$/.test(type)) return new Car(makeBus(type), 'bus');
+  const paints = PAINT[type] || PAINTS;
+  return new Car(makeCar(type, paints[n % paints.length]), type);
+}
+
+// Centres of the collision circles along a body.
+const circles = (b) => { const end = Math.max(b.len / 2 - b.half, 0), n = Math.max(Math.ceil(end / b.half), 1); return Array.from({ length: n * 2 + 1 }, (_, i) => (i / n - 1) * end); };
 
 export class Car {
   constructor(model, type) {
     Object.assign(this, model, { type, x: 0, y: 0, z: 0, heading: 0, vx: 0, vz: 0, vy: 0, steer: 0, spin: 0, pitch: 0, roll: 0, lean: 0, dive: 0, leanV: 0, diveV: 0, slip: 0, turn: 0, mode: 'parked', wait: 0 });
     [this.top, this.accel, this.grip] = FEEL[type];
-    this.len = model.T.len; this.half = model.T.half;
+    this.len = model.T.len; this.half = model.T.half; this.base = model.T.axles[0] - model.T.axles[1];
+    this.circles = circles(this);
+    // The rear half of an articulated bus is a body of its own to bump into.
+    if (this.tail) { this.rear = { len: 7.4, half: this.half, owner: this, group: this.group, x: 0, y: 0, z: 0, heading: 0, vx: 0, vz: 0 }; this.rear.circles = circles(this.rear); }
     this.group.rotation.order = 'YXZ';
     for (const w of this.wheels) Object.assign(w, { spin: 0, rate: 0, drop: 0, blur: 0, rest: w.pivot.position.y });
   }
@@ -18,8 +35,22 @@ export class Car {
   place(x, z, heading, phys) {
     Object.assign(this, { x, z, heading, vx: 0, vz: 0, vy: 0 });
     this.y = phys.floor(x, z, 1e4 > this.y ? phys.terrain(x, z) : this.y);
+    if (this.bike && this.mode === 'parked') this.stand();
+    if (this.tail) { this.tail.angle = 0; this.was = heading; }
     this.settle(phys, 1);
     this.sync(0);
+  }
+
+  // On the side stand.
+  stand() { this.lean = -0.16; this.steer = 0.3; this.dive = 0; this.sync(0); }
+
+  // Swaps in whoever is riding: a passer-by in traffic, or the player.
+  mount(model) {
+    if (this.rider) this.rider.visible = false;
+    if (!model) return;
+    const seats = (this.seats ||= new Map());
+    if (!seats.has(model)) { const r = riderFor(model, this); this.body.add(r); seats.set(model, r); }
+    this.rider = seats.get(model); this.rider.visible = true;
   }
 
   get speed() { return this.vx * Math.sin(this.heading) + this.vz * Math.cos(this.heading); }
@@ -31,13 +62,22 @@ export class Car {
     const ground = (f + b + l + r) / 4 + 0.04, k = Math.min(dt * 14, 1);
     if (this.y > ground + 0.12 && dt < 1) { this.vy -= GRAVITY * dt; this.y = Math.max(this.y + this.vy * dt, ground); } else { this.y += (ground - this.y) * Math.min(dt * 22, 1); this.vy = 0; }
     this.pitch += (-Math.atan2(f - b, a * 2) - this.pitch) * k;
-    this.roll += (Math.atan2(l - r, w * 2) - this.roll) * k;
+    this.roll += ((this.bike ? 0 : Math.atan2(l - r, w * 2)) - this.roll) * k;
   }
 
   sync(dt) {
     this.group.position.set(this.x, this.y, this.z);
     this.group.rotation.set(this.pitch, this.heading, this.roll);
     this.body.rotation.set(this.dive, 0, this.lean);
+    if (this.tail) {
+      // The rear section follows its hitch like a trailer.
+      const t = this.tail, turned = Math.atan2(Math.sin(this.heading - this.was), Math.cos(this.heading - this.was));
+      this.was = this.heading;
+      t.angle = THREE.MathUtils.clamp(t.angle - turned - (this.speed * Math.sin(t.angle) * dt) / t.len, -0.8, 0.8);
+      t.group.rotation.y = t.angle;
+      const h = this.heading + t.angle, hx = this.x - Math.sin(this.heading) * 5.2, hz = this.z - Math.cos(this.heading) * 5.2;
+      Object.assign(this.rear, { x: hx - Math.sin(h) * 3.7, z: hz - Math.cos(h) * 3.7, y: this.y, heading: h, vx: this.vx, vz: this.vz });
+    }
     const roll = this.speed / this.T.r;
     for (const w of this.wheels) {
       // Driven wheels can spin faster than the road, and the handbrake locks the rear pair.
@@ -71,7 +111,8 @@ export class Car {
     if (input.brake) f -= Math.sign(f) * Math.min(7 * dt, v);
     if (!input.throttle) f -= Math.sign(f) * Math.min((1.4 + v * 0.07) * dt, v);
     f += Math.sin(this.pitch) * GRAVITY * 0.7 * dt * (v > 0.4 || input.throttle ? 1 : 0);
-    const max = 0.62 / (1 + v * 0.075);
+    // A rider only turns as hard as the bike can bank.
+    const max = this.bike ? Math.min(0.6, Math.atan((5 * this.base) / Math.max(v * v, 1))) : 0.62 / (1 + v * 0.075);
     // Hands turn the wheel at a finite rate and it self-centres faster than it turns in.
     const want = input.steer * max, rate = (Math.abs(want) < Math.abs(this.steer) ? 2.6 : 1.5) / (1 + v * 0.02);
     this.turn += (THREE.MathUtils.clamp((want - this.steer) * 9, -rate, rate) - this.turn) * (1 - Math.exp(-16 * dt));
@@ -79,12 +120,13 @@ export class Car {
     this.locked = input.brake && v > 0.5;
     this.burn = input.throttle > 0 && f > -0.5 && f < 9 ? this.accel * (1 - f / 9) * 1.6 : 0;
     side *= Math.exp(-(input.brake && v > 6 ? 1.3 : this.grip) * dt);
-    const yaw = (f / WHEELBASE) * Math.tan(this.steer) * (input.brake && v > 6 ? 1.7 : 1);
+    const yaw = (f / this.base) * Math.tan(this.steer) * (input.brake && v > 6 ? 1.7 : 1);
     // Momentum keeps pointing the old way while the nose turns, which is what makes it slide.
     this.vx = s * f + c * side; this.vz = c * f - s * side;
     this.heading += yaw * dt;
     // Body roll and pitch are damped springs: the car leans in, settles and rocks slightly when it stops.
-    const lean = THREE.MathUtils.clamp(yaw * f * 0.006, -0.06, 0.06), dive = THREE.MathUtils.clamp(-((f - before) / Math.max(dt, 1e-3)) * 0.0032, -0.03, 0.042);
+    // Motorcycles bank into the bend instead.
+    const lean = this.bike ? this.bank(yaw * f) : THREE.MathUtils.clamp(yaw * f * 0.006, -0.06, 0.06), dive = THREE.MathUtils.clamp(-((f - before) / Math.max(dt, 1e-3)) * 0.0032, -0.03, 0.042);
     this.leanV += ((lean - this.lean) * 70 - this.leanV * 9) * dt; this.lean += this.leanV * dt;
     this.diveV += ((dive - this.dive) * 80 - this.diveV * 8) * dt; this.dive += this.diveV * dt;
     this.slip = v > 5 ? Math.abs(side) : this.burn > 5 && v < 5 ? 3 : 0;
@@ -95,21 +137,25 @@ export class Car {
     this.sync(dt);
   }
 
-  // Three circles along the body against walls, trees and other cars.
+  bank(a) { return THREE.MathUtils.clamp(-Math.atan(a / GRAVITY), -0.62, 0.62); }
+
+  // Circles along the body against walls, trees and other cars.
   crash(game) {
     const lim = game.map.half - 40;
     this.x = THREE.MathUtils.clamp(this.x, -lim, lim); this.z = THREE.MathUtils.clamp(this.z, -lim, lim);
-    for (const o of [this.len / 2 - this.half, 0, -(this.len / 2 - this.half)]) {
+    for (const o of this.circles) {
       const s = Math.sin(this.heading), c = Math.cos(this.heading), p = { x: this.x + s * o, z: this.z + c * o };
       for (const push of [game.phys.collide(p, this.half, this.y, 1.5), game.trees.collide(p, this.half)]) if (push) this.bounce(push, o, game);
-      for (const other of game.cars) {
-        if (other === this || Math.hypot(other.x - this.x, other.z - this.z) > 7) continue;
-        for (const q of [other.len / 2 - other.half, 0, -(other.len / 2 - other.half)]) {
+      for (const other of game.bodies) {
+        if (other === this || other.owner === this || !other.group.visible || Math.hypot(other.x - this.x, other.z - this.z) > (other.len + this.len) / 2) continue;
+        for (const q of other.circles) {
           const dx = p.x - other.x - Math.sin(other.heading) * q, dz = p.z - other.z - Math.cos(other.heading) * q, d = Math.hypot(dx, dz), min = this.half + other.half;
           if (d >= min || d < 1e-4) continue;
-          const k = (min - d) / d, hit = Math.hypot(this.vx, this.vz);
-          other.x -= dx * k * 0.5; other.z -= dz * k * 0.5; other.wait = 3; other.nudge = [this.vx * 0.35, this.vz * 0.35];
-          this.bounce({ x: dx * k * 0.5, z: dz * k * 0.5 }, o, game, hit);
+          const k = (min - d) / d;
+          // Heavy things give way less: a bus barely moves, a motorcycle is thrown.
+          const give = other.owner || other.type === 'bus' ? 0.04 : other.bike ? 0.9 : 0.5, hitBody = other.owner || other;
+          hitBody.x -= dx * k * give; hitBody.z -= dz * k * give; hitBody.wait = 3; hitBody.nudge = [this.vx * 0.7 * give, this.vz * 0.7 * give];
+          this.bounce({ x: dx * k * (1 - give), z: dz * k * (1 - give) }, o, game);
         }
       }
     }
@@ -130,9 +176,12 @@ export class Traffic {
   constructor(game, count) {
     Object.assign(this, { game, count, clock: 0 });
     this.edges = game.roads.edges.filter((e) => e.len > 25 && !/service|_link/.test(e.road.k));
-    const mix = ['sedan', 'sedan', 'hatch', 'hatch', 'hatch', 'suv', 'van'];
+    this.wide = this.edges.filter((e) => /primary|secondary/.test(e.road.k) && e.len > 40);
+    // What Islamabad's roads actually carry: mostly Mehrans, motorcycles, Corollas and Cultuses.
+    const mix = ['mehran', 'cd70', 'sedan', 'cg125', 'hatch', 'green', 'mehran', 'cd70black', 'van', 'sedan', 'cg125black', 'blue', 'mehran', 'cd70', 'hatch', 'suv', 'red', 'mehran', 'cg125'];
     for (let i = 0; i < count; i++) {
-      const type = mix[i % mix.length], car = new Car(makeCar(type, type === 'van' ? 0xf2f2ef : PAINTS[(i * 5) % PAINTS.length]), type);
+      const car = makeVehicle(mix[i % mix.length], i * 5);
+      if (car.bike) car.mount(game.riders[i % game.riders.length]);
       car.mode = 'traffic'; car.group.visible = false;
       game.addCar(car);
     }
@@ -140,6 +189,8 @@ export class Traffic {
 
   lane(car) {
     const { road } = car.edge;
+    // Motorcycles and buses keep to the left edge.
+    if (car.bike) return Math.max(road.w * (road.o ? 0.5 : 0.36) - 0.9, 0.5);
     if (!road.o) return Math.min(road.w * 0.24, 1.9);
     const n = Math.max(1, Math.round(road.w / 3.5));
     return ((n - 1) / 2 - (car.laneNo % n)) * (road.w / n);
@@ -148,7 +199,7 @@ export class Traffic {
   spawn(car, focus, near) {
     const p = {};
     for (let i = 0; i < 60; i++) {
-      const e = this.edges[(Math.random() * this.edges.length) | 0], s = Math.random() * e.len;
+      const from = car.type === 'bus' && this.wide.length ? this.wide : this.edges, e = from[(Math.random() * from.length) | 0], s = Math.random() * e.len;
       this.game.roads.at(e, s, 0, p);
       const d = Math.hypot(p.x - focus.x, p.z - focus.z);
       if (d < near || d > 380 || this.game.cars.some((c) => c !== car && c.group.visible && Math.hypot(c.x - p.x, c.z - p.z) < 14)) continue;
@@ -190,7 +241,8 @@ export class Traffic {
       car.s += car.v * dt;
       while (car.s > car.edge.len) {
         car.s -= car.edge.len;
-        const next = roads.next(car.edge);
+        let next = roads.next(car.edge);
+        for (let i = 0; i < 8 && next && car.type === 'bus' && !/primary|secondary/.test(next.road.k); i++) next = roads.next(car.edge);
         if (!next) { this.spawn(car, focus, 170); break; }
         car.edge = next;
       }
@@ -202,9 +254,11 @@ export class Traffic {
       let turn = Math.atan2(p.x - car.x, p.z - car.z) - car.heading;
       turn = Math.atan2(Math.sin(turn), Math.cos(turn));
       // Turn rate follows the wheel angle, exactly as for the player, so tyres and path agree.
-      const aimAt = Math.atan2(2 * WHEELBASE * Math.sin(THREE.MathUtils.clamp(turn, -1.4, 1.4)), ahead);
+      const aimAt = Math.atan2(2 * car.base * Math.sin(THREE.MathUtils.clamp(turn, -1.4, 1.4)), ahead);
       car.steer += (THREE.MathUtils.clamp(aimAt, -0.62, 0.62) - car.steer) * (1 - Math.exp(-5 * dt));
-      car.heading += (car.v / WHEELBASE) * Math.tan(car.steer) * dt;
+      const yaw = (car.v / car.base) * Math.tan(car.steer);
+      car.heading += yaw * dt;
+      if (car.bike) car.lean += (car.bank(yaw * car.v) - car.lean) * (1 - Math.exp(-6 * dt));
       roads.at(car.edge, car.s, car.off, p);
       // Drift back to the lane no faster than a real car could slide across it.
       const ox = p.x - car.x, oz = p.z - car.z, pull = Math.min(dt * 0.9, (Math.min(car.v * 0.1, 1.1) * dt) / (Math.hypot(ox, oz) || 1));
@@ -225,6 +279,14 @@ export class Traffic {
     if (Math.hypot(...n) < 0.3) car.nudge = null;
     car.settle(this.game.phys, dt); car.sync(0);
   }
+}
+
+// Posing a rider is slow, so each person is seated once per kind of motorcycle and the mesh is shared.
+const seated = new Map();
+function riderFor(model, bike) {
+  const key = model.uuid + bike.T.name;
+  if (!seated.has(key)) seated.set(key, seatRider(model, bike.pose, model.userData.helmet));
+  return seated.get(key).clone();
 }
 
 // The sports car is a downloaded model (CC BY 4.0, see CREDITS.md); find its wheels and adapt it to the same shape as the others.
@@ -249,5 +311,5 @@ export function sportsCar(gltf) {
     w.rim = blurRim(mesh, r * 0.72, 0.1, Math.sign(pivot.position.x));
     wheels.push(w);
   }
-  return new Car({ group, body, wheels, T: { ...TYPES.sedan, len: 4.4, half: 1.08, r } }, 'sports');
+  return new Car({ group, body, wheels, T: { ...TYPES.sedan, name: 'sports car', len: 4.4, half: 1.08, r } }, 'sports');
 }
