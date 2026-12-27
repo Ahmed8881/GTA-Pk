@@ -30,7 +30,7 @@ export function buildMosque(scene, phys, base) {
     glass: new THREE.MeshStandardMaterial({ color: 0xa9c6d8, emissive: 0xcfe4f2, emissiveIntensity: 0.6, roughness: 0.2, side: THREE.DoubleSide }),
     window: new THREE.MeshStandardMaterial({ color: 0x6f8b9a, emissive: 0xbfd6e4, emissiveIntensity: 0.3, roughness: 0.15, side: THREE.DoubleSide }),
     gold: new THREE.MeshStandardMaterial({ color: 0xd8a83c, metalness: 0.85, roughness: 0.3 }),
-    carpet: new THREE.MeshLambertMaterial({ map: tex.carpet(), color: 0xc0b0b0 }),
+    carpet: new THREE.MeshLambertMaterial({ map: tex.carpet(), color: 0xe8d8d8 }),
     water: new THREE.MeshStandardMaterial({ color: 0x2c86a8, roughness: 0.06, metalness: 0.2 }),
     green: new THREE.MeshLambertMaterial({ color: 0x5f7f3c }),
     turquoise: new THREE.MeshLambertMaterial({ color: 0x4f9fb0 }),
@@ -91,6 +91,7 @@ export function buildMosque(scene, phys, base) {
       if (gaps.some(([gx, gz, w]) => Math.abs(x - gx) < w && Math.abs(z - gz) < 4)) continue;
       const a = -Math.atan2(dz, dx), l = len / n / 2, ux = (dx / len) * l, uz = (dz / len) * l, px = (dz / len) * 0.15, pz = (-dx / len) * 0.15;
       box('white', l * 2, 1.05, 0.25, x, DECK + 0.52, z, a);
+      box('shade', l * 2 - 0.6, 3.1, 0.16, x, 2.3, z, a); // shaded bays of the lower arcade
       solid([x - ux - px, z - uz - pz, x + ux - px, z + uz - pz, x + ux + px, z + uz + pz, x - ux + px, z - uz + pz], DECK - 1, DECK + 1.05);
     }
   }
@@ -99,7 +100,7 @@ export function buildMosque(scene, phys, base) {
   const EA = DECK + 4.4, court = { x0: 78, x1: 193, z0: -58, z1: 14 };
   const canopy = (x0, z0, x1, z1) => {
     box('white', x1 - x0, 0.7, z1 - z0, (x0 + x1) / 2, EA + 0.35, (z0 + z1) / 2);
-    const nx = Math.max(1, Math.round((x1 - x0) / 7)), nz = Math.max(1, Math.round((z1 - z0) / 7));
+    const nx = Math.max(1, Math.round((x1 - x0) / 7)), nz = Math.max(1, Math.round((z1 - z0) / 14 - 0.5) * 2 + 1);
     // Coffered grid that shows on the roof from the hills.
     for (let i = 0; i <= nx * 2; i++) box('white', 0.25, 0.35, z1 - z0, x0 + ((x1 - x0) * i) / (nx * 2), EA + 0.85, (z0 + z1) / 2);
     for (let i = 0; i <= nz * 2; i++) box('white', x1 - x0, 0.35, 0.25, (x0 + x1) / 2, EA + 0.85, z0 + ((z1 - z0) * i) / (nz * 2));
@@ -111,7 +112,7 @@ export function buildMosque(scene, phys, base) {
   canopy(court.x0, court.z0 - 13, court.x1 + 13, court.z0);
   canopy(court.x1, court.z0, court.x1 + 13, court.z1);
   canopy(court.x0 + 58, court.z1, court.x1 + 13, court.z1 + 13);
-  canopy(47, -36, 60, 30);
+  canopy(47, -36, 60, 36); // odd number of bays keeps the way out of the hall clear
   canopy(60, -36, court.x0, -24);
 
   // ---- Prayer hall roof: eight folded concrete planes split by glass along the corner valleys ----
@@ -186,7 +187,7 @@ export function buildMosque(scene, phys, base) {
   for (let i = 0; i < 8; i++) box('white', 1, 0.45 * (i + 1), 0.6, -HX + 6.5, DECK + 0.225 * (i + 1), 6 + i * 0.6); // minbar
   solid(rect(-HX + 6, 5.7, -HX + 7, 10.5), DECK, DECK + 3.6);
   box('white', 6, 0.6, 46, HX - 7.5, DECK + 5.1, 0); box('white', 0.25, 1.3, 46, HX - 10.4, DECK + 6, 0);
-  for (let i = -3; i <= 3; i++) wall('white', HX - 10.2, i * 7 - 0.3, HX - 9.6, i * 7 + 0.3, DECK, DECK + 4.8);
+  for (let i = -3.5; i <= 3.5; i++) wall('white', HX - 10.2, i * 7 - 0.3, HX - 9.6, i * 7 + 0.3, DECK, DECK + 4.8);
   // Ceiling star under the apex.
   for (let i = 0; i < 16; i++) for (const [y, r] of [[-7, 6.5], [-8.6, 9.5]]) box('concrete', r, 0.5, 0.35, (Math.cos((i * Math.PI) / 8) * r) / 2, apex + y, (Math.sin((i * Math.PI) / 8) * r) / 2, (-i * Math.PI) / 8);
   const ball = apex - 22;
@@ -194,7 +195,7 @@ export function buildMosque(scene, phys, base) {
   put('gold', new THREE.CylinderGeometry(0.08, 0.08, 9, 5).translate(0, ball + 9, 0));
   put('gold', new THREE.TorusGeometry(19, 0.14, 5, 80).rotateX(Math.PI / 2).translate(0, DECK + 10.5, 0));
   const spots = [], r = tex.rng(4);
-  for (let i = 0; i < 700; i++) { const y = 1 - (2 * (i + 0.5)) / 700, a = i * 2.39996, q = Math.sqrt(1 - y * y) * (r() < 0.6 ? 5 : 2 + r() * 3); spots.push([Math.cos(a) * q, ball + y * 5, Math.sin(a) * q, 0.09]); }
+  for (let i = 0; i < 700; i++) { const y = 1 - (2 * (i + 0.5)) / 700, a = i * 2.39996, q = Math.sqrt(1 - y * y) * 5; spots.push([Math.cos(a) * q, ball + y * 5, Math.sin(a) * q, 0.13]); }
   for (let i = 0; i < 48; i++) spots.push([Math.cos((i / 48) * 6.283) * 19, DECK + 10.2, Math.sin((i / 48) * 6.283) * 19, 0.28]);
   const bulbs = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 1.6, 0.8) }), spots.length), m4 = new THREE.Matrix4();
   spots.forEach(([x, y, z, s], i) => bulbs.setMatrixAt(i, m4.makeScale(s, s, s).setPosition(x, y, z)));

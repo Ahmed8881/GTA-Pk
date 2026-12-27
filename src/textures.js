@@ -51,8 +51,8 @@ export const detail = () => paint(512, 512, (g, w, h, r) => {
 // u runs across the road, v along it (one repeat = 12 m).
 export function road(lanes, { dashed = false, edges = false, width = 6 } = {}) {
   return paint(512, 512, (g, w, h, r) => {
-    g.fillStyle = '#55565a'; g.fillRect(0, 0, w, h);
-    speckle(g, w, h, r, 26000, ['#4b4c50', '#606165', '#515257', '#6a6a6c'], 2.2);
+    g.fillStyle = '#5c5b58'; g.fillRect(0, 0, w, h);
+    speckle(g, w, h, r, 26000, ['#525150', '#676562', '#585755', '#716f6a'], 2.2);
     const m = w / width;
     for (let i = 0; i < lanes; i++) for (const side of [0.28, 0.72]) {
       const x = ((i + side) / lanes) * w, s = 0.45 * m, f = g.createLinearGradient(x - s, 0, x + s, 0);
@@ -102,8 +102,11 @@ export const carpet = () => paint(256, 128, (g, w, h, r) => {
 // House facade: one repeat = one 4 m bay by one 3.3 m storey.
 export function facade(kind) {
   return paint(256, 212, (g, w, h, r) => {
-    g.fillStyle = '#e9e6df'; g.fillRect(0, 0, w, h);
-    speckle(g, w, h, r, 5000, ['#e2ded5', '#efece6', '#dcd8ce'], 3);
+    g.fillStyle = '#cfcac0'; g.fillRect(0, 0, w, h);
+    speckle(g, w, h, r, 5000, ['#c8c3b8', '#d5d0c7', '#c2bcb0'], 3);
+    // Rain streaks and the shadow line under each floor slab.
+    for (let i = 0; i < 26; i++) { g.fillStyle = `rgba(95,84,68,${r() * 0.09})`; g.fillRect(r() * w, 0, 2 + r() * 7, h * (0.3 + r() * 0.7)); }
+    g.fillStyle = 'rgba(40,34,28,.34)'; g.fillRect(0, 13, w, 9); g.fillStyle = '#ddd8cd'; g.fillRect(0, 0, w, 13);
     const s = w / 4;
     const window = (x, y, ww, hh) => {
       g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(x - 5, y - 4, ww + 12, hh + 13);
@@ -132,19 +135,22 @@ export function facade(kind) {
 }
 
 export const roof = () => paint(256, 256, (g, w, h, r) => {
-  g.fillStyle = '#b5ada0'; g.fillRect(0, 0, w, h);
-  speckle(g, w, h, r, 5000, ['#a9a193', '#c0b8ab', '#9c9486'], 4);
+  g.fillStyle = '#968e81'; g.fillRect(0, 0, w, h);
+  speckle(g, w, h, r, 5000, ['#8b8376', '#a0988b', '#7f776b'], 4);
 });
 
 export function leaves(kind) {
   return paint(256, 256, (g, w, h, r) => {
     const pine = kind === 'pine';
-    for (let i = 0; i < (pine ? 900 : 620); i++) {
-      const a = r() * 6.283, d = Math.sqrt(r()) * 112, x = 128 + Math.cos(a) * d, y = 128 + Math.sin(a) * d * 0.9;
+    let cx = 128, cy = 128;
+    for (let i = 0; i < (pine ? 1100 : 1500); i++) {
+      // Leaves gather into uneven clumps, so a card never reads as a neat disc.
+      if (i % 60 === 0) { const a = r() * 6.283, d = Math.sqrt(r()) * 82; cx = 128 + Math.cos(a) * d; cy = 128 + Math.sin(a) * d; }
+      const a = r() * 6.283, d = r() * 44, x = cx + Math.cos(a) * d, y = cy + Math.sin(a) * d;
       const light = 16 + r() * 20 + (128 - y) * 0.07;
       g.save(); g.translate(x, y); g.rotate(r() * 6.283);
       if (pine) { g.strokeStyle = `hsl(${92 + r() * 24},${26 + r() * 14}%,${light}%)`; g.lineWidth = 2; g.beginPath(); g.moveTo(-15, 0); g.lineTo(15, 0); g.stroke(); }
-      else { g.fillStyle = `hsl(${76 + r() * 28},${32 + r() * 18}%,${light}%)`; g.beginPath(); g.ellipse(0, 0, 10, 4.6, 0, 0, 7); g.fill(); }
+      else { g.fillStyle = `hsl(${72 + r() * 26},${24 + r() * 16}%,${light}%)`; g.beginPath(); g.ellipse(0, 0, 6.5, 3, 0, 0, 7); g.fill(); }
       g.restore();
     }
   }, { repeat: false });

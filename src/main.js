@@ -19,7 +19,7 @@ renderer.shadowMap.enabled = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.5;
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.25, 7500);
-const game = { scene, camera, renderer, cars: [], audio: new Audio(), playing: false, paused: false, view: { yaw: 0, pitch: 0.12, dist: 4, idle: 9 } };
+const game = { scene, camera, renderer, cars: [], audio: new Audio(), frustum: new THREE.Frustum(), playing: false, paused: false, view: { yaw: 0, pitch: 0.12, dist: 4, idle: 9 } };
 if (import.meta.env.DEV) window.game = game;
 
 let ratio = Math.min(devicePixelRatio, 1.5);
@@ -34,13 +34,13 @@ resize();
 
 // ---- Light and sky: a clear late-afternoon in Islamabad ----
 const sunDir = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(52), THREE.MathUtils.degToRad(-38));
-const sun = new THREE.DirectionalLight(0xffe9c8, 4.4), ambient = new THREE.HemisphereLight(0xc4d8ee, 0x8a7f66, 1.25);
+const sun = new THREE.DirectionalLight(0xffe2b8, 5.2), ambient = new THREE.HemisphereLight(0xc4d8ee, 0x7d725a, 1.0);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -75, right: 75, top: 75, bottom: -75, near: 10, far: 520 });
 sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.06;
 scene.add(sun, sun.target, ambient);
-scene.fog = new THREE.FogExp2(0xb4c6d2, 0.0002);
+scene.fog = new THREE.FogExp2(0xb4c6d2, 0.00025);
 
 function makeSky() {
   const sky = new Sky();
@@ -52,7 +52,7 @@ function makeSky() {
   const pm = new THREE.PMREMGenerator(renderer), only = new THREE.Scene();
   only.add(sky);
   scene.environment = pm.fromScene(only, 0, 1, 8000).texture;
-  scene.environmentIntensity = 0.4;
+  scene.environmentIntensity = 0.12;
   scene.add(sky);
   game.sky = sky;
 }
@@ -83,7 +83,10 @@ async function load() {
   const { trees, splat } = buildWorld(scene, map, phys, roads);
   trees.finish(renderer, sun, ambient, scene);
   game.trees = trees;
-  game.addCar = (car) => { game.cars.push(car); scene.add(car.group); return car; };
+  // The sky barely lights the world, or shadows wash out, but shiny things still need a bright reflection of it.
+  const shiny = (root, k) => root.traverse((o) => { if (o.material?.isMeshStandardMaterial) { o.material.envMap = scene.environment; o.material.envMapIntensity = k; } });
+  shiny(game.mosque.root, 0.3);
+  game.addCar = (car) => { game.cars.push(car); scene.add(car.group); shiny(car.group, 0.55); return car; };
 
   const park = (car, x, z, heading) => game.addCar(car).place(x, z, heading, phys);
   park(sportsCar(sports), 178, 106, 0.25);
@@ -169,7 +172,7 @@ function enterCar(car) {
 }
 function leaveCar(force) {
   const car = game.car;
-  if (!car || (!force && Math.abs(car.speed) > 4)) return;
+  if (!car || (!force && Math.abs(car.speed) > 7)) return;
   const p = game.player, s = Math.sin(car.heading), c = Math.cos(car.heading);
   // Right-hand drive: step out on the right unless something is in the way.
   for (const side of [-1, 1]) {
@@ -243,7 +246,8 @@ function hud(dt) {
 }
 
 // ---- Main loop ----
-let last = performance.now(), slow = 0, frames = 0, orbit = 0.9;
+const viewProj = new THREE.Matrix4();
+let last = performance.now(), slow = 0, frames = 0, orbit = 0.9, tick = 0, before = 0;
 game.step = (dt) => {
   const input = {
     throttle: (held('KeyW', 'ArrowUp') ? 1 : 0) - (held('KeyS', 'ArrowDown') ? 1 : 0),
@@ -262,6 +266,7 @@ game.step = (dt) => {
     game.audio.horn(held('KeyH'));
   } else player.update(dt, input, game.view.yaw, game);
   const f = car || player;
+  game.frustum.setFromProjectionMatrix(viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
   game.blocking = game.cars.filter((c) => c.group.visible && Math.hypot(c.x - f.x, c.z - f.z) < 460);
   if (!car) game.blocking.push(player);
   for (const p of game.crowd.people) if (p.group.visible && !p.mosque) game.blocking.push(p);
@@ -295,12 +300,16 @@ function frame(now) {
   if (game.playing && camera.view?.enabled) { camera.clearViewOffset(); setShadow(75); }
   game.sky.position.copy(camera.position);
   if (game.sky.material.uniforms.time) game.sky.material.uniforms.time.value = now / 1000;
+  // At walking pace the shadows only need redrawing every other frame; at speed that would visibly judder.
+  renderer.shadowMap.autoUpdate = !game.playing || Math.abs(game.car?.speed || 0) > 6 || tick++ % 2 === 0;
   renderer.render(scene, camera);
-  // Trade resolution for smoothness on slower machines.
+  // Trade resolution for smoothness on slower machines, but only while it actually helps.
   if (real < 200) { slow += real; frames++; }
   if (frames === 90) {
     const avg = slow / frames; slow = frames = 0;
-    if (avg > 24 && ratio > 0.6) { ratio = Math.max(ratio * 0.85, 0.6); resize(); }
+    if (before && avg > before * 0.93) { ratio /= 0.85; before = Infinity; resize(); }
+    else if (avg > 21 && ratio > 0.65 && before !== Infinity) { before = avg; ratio *= 0.85; resize(); }
+    else if (before !== Infinity) before = 0;
   }
 }
 function setShadow(r) { Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r }); sun.shadow.camera.updateProjectionMatrix(); }

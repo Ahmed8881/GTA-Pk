@@ -98,12 +98,12 @@ function roadMeshes(roads, phys) {
   for (const r of roads.list) {
     const K = kinds[kindOf(r)], hw = r.w / 2, pts = [];
     for (let i = 0; i + 1 < r.pts.length; i++) {
-      const [a, b] = [r.pts[i], r.pts[i + 1]], len = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(len / 6));
+      const [a, b] = [r.pts[i], r.pts[i + 1]], len = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(len / (r.drive ? 9 : 14)));
       for (let s = 0; s < n; s++) pts.push([a[0] + ((b[0] - a[0]) * s) / n, a[1] + ((b[1] - a[1]) * s) / n]);
     }
     pts.push(r.pts.at(-1));
     let along = 0;
-    const cols = r.w > 4 ? 4 : 2;
+    const cols = r.w > 9 ? 4 : r.drive ? 2 : 1;
     pts.forEach((p, i) => {
       const q = pts[Math.max(i - 1, 0)], s = pts[Math.min(i + 1, pts.length - 1)];
       let ax = p[0] - q[0], az = p[1] - q[1], bx = s[0] - p[0], bz = s[1] - p[1];
@@ -139,9 +139,9 @@ function roadMeshes(roads, phys) {
 
 function buildingMeshes(map, phys) {
   const kinds = ['house', 'brick', 'office'], chunks = new Map(), tanks = [], r = tex.rng(9);
-  const tints = [[1, 1, 0.98], [0.98, 0.93, 0.82], [0.93, 0.86, 0.74], [0.86, 0.84, 0.8], [1, 0.95, 0.88], [0.88, 0.78, 0.66], [0.8, 0.84, 0.86]];
+  const tints = [[1, 0.98, 0.94], [0.98, 0.9, 0.74], [0.88, 0.76, 0.6], [0.78, 0.76, 0.72], [1, 0.93, 0.82], [0.8, 0.64, 0.5], [0.74, 0.79, 0.8]];
   const bucket = (kind, x, z) => {
-    const k = `${kind}|${Math.floor(x / 500)}|${Math.floor(z / 500)}`;
+    const k = `${kind}|${Math.floor(x / 700)}|${Math.floor(z / 700)}`;
     if (!chunks.has(k)) chunks.set(k, { kind, pos: [], uv: [], nor: [], col: [], idx: [] });
     return chunks.get(k);
   };
@@ -181,7 +181,7 @@ function buildingMeshes(map, phys) {
     group.add(m);
   }
   // Rooftop stair rooms and water tanks, on nearly every house in Islamabad.
-  const room = new THREE.InstancedMesh(new THREE.BoxGeometry(3.2, 2.6, 3).translate(0, 1.3, 0), new THREE.MeshLambertMaterial({ color: 0xd8d2c4 }), tanks.length);
+  const room = new THREE.InstancedMesh(new THREE.BoxGeometry(3.2, 2.6, 3).translate(0, 1.3, 0), new THREE.MeshLambertMaterial({ color: 0xb3ab9b }), tanks.length);
   const tank = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.62, 0.66, 1.5, 10).translate(0, 3.35, 0), new THREE.MeshLambertMaterial({ color: 0xffffff }), tanks.length);
   const m = new THREE.Matrix4(), c = new THREE.Color();
   tanks.forEach(([x, y, z, s], i) => {
@@ -215,7 +215,7 @@ function lamps(roads, phys) {
   return mesh;
 }
 
-// Near trees are leaf-card meshes; the rest are single billboards, so 40,000 trees stay cheap.
+// Near trees are leaf-card meshes; the rest are single billboards, so tens of thousands of trees stay cheap.
 class Trees {
   constructor(map, phys, roads) {
     this.group = new THREE.Group();
@@ -259,11 +259,11 @@ class Trees {
     const free = (x, z, gap) => Math.abs(x) < half && Math.abs(z) < half && roads.nearest(x, z).gap > gap && !phys.blocked(x, z, phys.terrain(x, z) + 1) && !phys.collide({ x, z }, 1.6, phys.terrain(x, z), 3);
     const add = (x, z, s, pine) => { sites.push([x, phys.terrain(x, z) - 0.1, z, s, pine ? 1 : 0, r()]); };
     // Margalla forest and mapped woodland: a jittered grid.
-    for (let gz = -half; gz < half; gz += 13) for (let gx = -half; gx < half; gx += 13) {
-      const x = gx + r() * 12, z = gz + r() * 12, area = areas.find((a) => x > a.ax && x < a.bx && z > a.az && z < a.bz && inside(a.p, x, z)), s = slopeAt(phys, x, z);
+    for (let gz = -half; gz < half; gz += 15.5) for (let gx = -half; gx < half; gx += 15.5) {
+      const x = gx + r() * 14, z = gz + r() * 14, area = areas.find((a) => x > a.ax && x < a.bx && z > a.az && z < a.bz && inside(a.p, x, z)), s = slopeAt(phys, x, z);
       if (Math.hypot(x - 75, z + 25) < 190 && !(area?.k === 'wood' && r() < 0.3)) continue;
       const chance = area?.k === 'wood' ? 0.85 : area?.k === 'park' ? 0.2 : area ? 0 : s > 0.07 ? 0.8 : z < -120 ? 0.55 : 0.06;
-      if (r() < chance && free(x, z, 1.5)) add(x, z, 0.65 + r() * 0.55, s > 0.2 && r() < 0.45);
+      if (r() < chance && free(x, z, 1.5)) add(x, z, (s > 0.07 ? 1 : 0.75) + r() * 0.65, s > 0.2 && r() < 0.45);
     }
     // Tree-lined avenues.
     const o = {};

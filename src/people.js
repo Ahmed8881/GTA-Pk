@@ -4,6 +4,7 @@ import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { toWorld } from './mosque.js';
 
 const WALK = 1.4, RUN = 3.07; // metres per second the clips were captured at
+const ball = new THREE.Sphere(), at = new THREE.Vector3();
 const damp = (a, b, k, dt) => a + (b - a) * (1 - Math.exp(-k * dt));
 const turnTo = (a, b, max) => a + THREE.MathUtils.clamp(Math.atan2(Math.sin(b - a), Math.cos(b - a)), -max, max);
 
@@ -19,12 +20,17 @@ class Person {
     Object.assign(this, { x: 0, y: 0, z: 0, heading: 0, v: 0, half: 0.35, len: 0.7 });
   }
 
+  // Off-screen people are neither animated nor drawn.
+  cull(frustum) {
+    this.group.children[0].visible = frustum.intersectsSphere(ball.set(at.set(this.x, this.y + 1, this.z), 1.6));
+  }
+
   // Blends idle, walk and run by speed and matches stride to distance covered, so feet do not slide.
   animate(dt) {
     const v = this.v, run = THREE.MathUtils.smoothstep(v, 2, 3.2), idle = 1 - THREE.MathUtils.smoothstep(v, 0.05, 0.7), a = this.actions;
     a.idle.setEffectiveWeight(idle); a.run.setEffectiveWeight(run * (1 - idle)); a.walk.setEffectiveWeight((1 - run) * (1 - idle));
     a.walk.timeScale = Math.max(v / WALK, 0.5); a.run.timeScale = Math.max(v / RUN, 0.7) * 0.92;
-    this.mixer.update(dt);
+    if (this.group.children[0].visible) this.mixer.update(dt);
     this.group.position.set(this.x, this.y, this.z);
     this.group.rotation.y = this.heading;
   }
@@ -134,6 +140,7 @@ export class Crowd {
       if (phys.collide(q, 0.35, p.y, 1.75) && p.mosque && p.rest <= 0) { p.goal = this.spot(); p.rest = 2; }
       for (const car of cars) Player.prototype.avoidCar.call(p, q, car);
       p.x = q.x; p.z = q.z; p.y = damp(p.y, phys.floor(p.x, p.z, p.y), 15, dt);
+      p.cull(this.game.frustum);
       p.animate(dt);
     }
   }
