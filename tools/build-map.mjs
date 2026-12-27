@@ -151,15 +151,53 @@ function buildFeatures(elements) {
   return map;
 }
 
+// Western sectors have mapped streets but almost no mapped houses. Line those streets with plausible plots.
+function fillHouses(map) {
+  const solid = map.buildings.map((b) => [b[1] / 10, b[2] / 10]), segs = [], placed = [];
+  for (const r of map.roads) for (let i = 0; i + 3 < r.p.length; i += 2) segs.push(r.p.slice(i, i + 4).map((v) => v / 10));
+  const segDist = (x, z) => {
+    let best = 1e9;
+    for (const [ax, az, bx, bz] of segs) {
+      const dx = bx - ax, dz = bz - az, t = Math.min(Math.max(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1), 0), 1);
+      best = Math.min(best, Math.hypot(x - ax - t * dx, z - az - t * dz));
+    }
+    return best;
+  };
+  const inside = (p, x, z) => {
+    let hit = false;
+    for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+      const zi = p[i + 1] / 10, zj = p[j + 1] / 10;
+      if (zi > z !== zj > z && x < ((p[j] - p[i]) / 10) * ((z - zi) / (zj - zi)) + p[i] / 10) hit = !hit;
+    }
+    return hit;
+  };
+  for (const r of map.roads) {
+    if (!/^(residential|living_street)$/.test(r.k)) continue;
+    for (let i = 0; i + 3 < r.p.length; i += 2) {
+      const [ax, az, bx, bz] = r.p.slice(i, i + 4).map((v) => v / 10), len = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / len, uz = (bz - az) / len;
+      for (let d = 12; d < len - 8; d += 18.5) for (const side of [-1, 1]) {
+        const x = ax + ux * d - uz * 15 * side, z = az + uz * d + ux * 15 * side;
+        if (Math.hypot(x, z) < 380 || Math.hypot(x, z) > RADIUS + 60 || placed.some(([a, b]) => Math.hypot(a - x, b - z) < 18)) continue;
+        if (solid.some(([a, b]) => Math.hypot(a - x, b - z) < 90) || segDist(x, z) < 13.5 || map.areas.some((a) => inside(a.p, x, z))) continue;
+        placed.push([x, z]);
+        const w = 6.2 + (placed.length * 7 % 11) / 7, dep = 6 + (placed.length * 5 % 13) / 6;
+        map.buildings.push([72 + (placed.length * 13) % 40, ...q([[-w, -dep], [w, -dep], [w, dep], [-w, dep]].map(([a, b]) => [x + ux * a - uz * b, z + uz * a + ux * b]))]);
+      }
+    }
+  }
+  return placed.length;
+}
+
 if (process.argv[1]?.endsWith('build-map.mjs')) {
   const [osm, h] = await Promise.all([
     cached('osm.json', () => get('https://overpass-api.de/api/interpreter', { method: 'POST', body: new URLSearchParams({ data: QUERY }) })),
     buildHeights(),
   ]);
   const map = buildFeatures(JSON.parse(osm).elements);
+  const generated = fillHouses(map);
   Object.assign(map, { half: HALF, cell: CELL, n: N, base: h.base });
   fs.mkdirSync('public/data', { recursive: true });
   fs.writeFileSync('public/data/map.json', JSON.stringify(map));
   fs.writeFileSync('public/data/height.bin', Buffer.from(h.data.buffer));
-  console.log(`buildings ${map.buildings.length}, roads ${map.roads.length}, areas ${map.areas.length}, streams ${map.streams.length}, elevation ${h.min.toFixed(0)}-${(h.min + Math.max(...h.data) / 50).toFixed(0)} m, mosque ${(h.min + h.base).toFixed(0)} m`);
+  console.log(`buildings ${map.buildings.length} (${generated} generated), roads ${map.roads.length}, areas ${map.areas.length}, streams ${map.streams.length}, elevation ${h.min.toFixed(0)}-${(h.min + Math.max(...h.data) / 50).toFixed(0)} m, mosque ${(h.min + h.base).toFixed(0)} m`);
 }
