@@ -46,7 +46,7 @@ export class Player extends Person {
     const { phys } = game, p = { x: this.x + Math.sin(this.heading) * this.v * dt, z: this.z + Math.cos(this.heading) * this.v * dt }, lim = game.map.half - 40;
     phys.collide(p, this.half, this.y, 1.75); phys.collide(p, this.half, this.y, 1.75);
     game.trees.collide(p, this.half);
-    for (const car of game.cars) this.avoidCar(p, car);
+    for (const car of game.bodies) this.avoidCar(p, car);
     p.x = THREE.MathUtils.clamp(p.x, -lim, lim); p.z = THREE.MathUtils.clamp(p.z, -lim, lim);
     this.x = p.x; this.z = p.z;
     const floor = phys.floor(this.x, this.z, this.y);
@@ -63,7 +63,7 @@ export class Player extends Person {
   avoidCar(p, car) {
     if (!car.group.visible || Math.abs(car.y - this.y) > 1.6) return;
     const dx = p.x - car.x, dz = p.z - car.z;
-    if (dx * dx + dz * dz > 16) return;
+    if (Math.hypot(dx, dz) > car.len / 2 + 2) return;
     const s = Math.sin(car.heading), c = Math.cos(car.heading), f = dx * s + dz * c, l = dx * c - dz * s, a = car.len / 2 + this.half, b = car.half + this.half;
     if (Math.abs(f) >= a || Math.abs(l) >= b) return;
     let nf = f, nl = l;
@@ -78,8 +78,8 @@ export class Crowd {
     this.edges = game.roads.edges.filter((e) => e.len > 40 && /residential|tertiary|living/.test(e.road.k));
     this.people = [];
     for (let i = 0; i < count; i++) {
-      const m = i % 4, p = new Person(models[m], clips, m === 3 ? 'fwalk' : 'walk');
-      p.mosque = i < 7; // worshippers in the hall and courtyard
+      const mosque = i < 7, from = models.filter((m) => !!m.userData.mosque === mosque), m = from[i % from.length], p = new Person(m, clips, m.userData.female ? 'fwalk' : 'walk');
+      p.mosque = mosque; // worshippers in the hall and courtyard
       p.pace = 1.1 + Math.random() * 0.5; p.side = Math.random() < 0.5 ? -1 : 1;
       p.mixer.update(Math.random() * 3);
       p.group.visible = false;
@@ -113,7 +113,7 @@ export class Crowd {
   }
 
   update(dt, focus, first) {
-    const { phys, roads, cars } = this.game, o = {};
+    const { phys, roads, bodies: cars } = this.game, o = {};
     for (const p of this.people) {
       const d = Math.hypot(p.x - focus.x, p.z - focus.z);
       if (first || !p.group.visible || d > (p.mosque ? 400 : 190)) { if (first || Math.random() < 0.03) this.spawn(p, focus, first ? 15 : 60); if (!p.group.visible) continue; }
