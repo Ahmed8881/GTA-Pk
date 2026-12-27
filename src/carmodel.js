@@ -125,7 +125,7 @@ function paint(T, color) {
           }
           if (vP.z < uEnds.y + 0.36) {
             float h = uEnds.w;
-            float tl = box(vec2(ax, vP.y), vec2(uSize.x * 0.84, h - 0.13), vec2(uSize.x * 0.2, 0.085));
+            float tl = box(vec2(ax, vP.y), vec2(uSize.x * (uStyle.y > 0.0 ? 0.88 : 0.84), h - 0.15), vec2(uSize.x * (uStyle.y > 0.0 ? 0.11 : 0.2), uStyle.y > 0.0 ? 0.11 : 0.085));
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.012, 0.012), tl); lamp += vec3(0.32, 0.0, 0.0) * tl; rough = mix(rough, 0.1, tl);
             float low = 1.0 - smoothstep(uSize.z + 0.12, uSize.z + 0.13, vP.y);
             diffuseColor.rgb = mix(diffuseColor.rgb, dark, low);

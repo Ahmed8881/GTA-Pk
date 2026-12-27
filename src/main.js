@@ -11,6 +11,7 @@ import { dress } from './dress.js';
 import { makeVehicle, Traffic, sportsCar } from './cars.js';
 import { Player, Crowd } from './people.js';
 import { Audio } from './audio.js';
+import { loadPhotos, Grass } from './ground.js';
 import { Effects } from './effects.js';
 import { check } from './login.js';
 
@@ -76,7 +77,7 @@ async function get(url, kind) {
 
 async function load() {
   const gl = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder), model = (n) => gl.loadAsync(`models/${n}.glb`);
-  const [map, raw, sports, ...people] = await Promise.all([get('data/map.json', 'json'), get('data/height.bin', 'arrayBuffer'), model('sports'), model('player'), model('ped1'), model('ped2'), model('ped3'), model('ped4')]);
+  const [map, raw, sports, ...rest] = await Promise.all([get('data/map.json', 'json'), get('data/height.bin', 'arrayBuffer'), model('sports'), model('player'), model('ped1'), model('ped2'), model('ped3'), model('ped4'), loadPhotos()]);
   const phys = new Physics(map, Float32Array.from(new Uint16Array(raw), (v) => v / 50)), roads = new Roads(map.roads);
   Object.assign(game, { map, phys, roads });
   makeSky();
@@ -85,6 +86,7 @@ async function load() {
   const { trees, splat } = buildWorld(scene, map, phys, roads);
   trees.finish(renderer, sun, ambient, scene);
   game.trees = trees;
+  game.grass = new Grass(scene, map, phys, roads);
   // The sky barely lights the world, or shadows wash out, but shiny things still need a bright reflection of it.
   const shiny = (root, k) => root.traverse((o) => { if (o.material?.isMeshStandardMaterial) { o.material.envMap = scene.environment; o.material.envMapIntensity = k; } });
   shiny(game.mosque.root, 0.3);
@@ -100,7 +102,7 @@ async function load() {
   lot(9, 90, -168, 10, -2.6, 0.25);
 
   // Everyone in Pakistani clothes; the same few bodies in different colours read as many people.
-  const clips = people[0].animations, [own, a, b, lady, d] = people.map((p) => p.scene), wear = (m, o, data) => Object.assign(dress(m, o), { userData: data || {} });
+  const clips = rest[0].animations, [own, a, b, lady, d] = rest.slice(0, 5).map((p) => p.scene), wear = (m, o, data) => Object.assign(dress(m, o), { userData: data || {} });
   const F = { female: true };
   game.look = dress(own, { kameez: 0xe9e6dc, vest: 0x1d2430 });
   const models = [
@@ -125,6 +127,7 @@ function respawn() {
   leaveCar(true);
   Object.assign(game.player, { x: spawn.x, y: spawn.y, z: spawn.z, heading: spawn.heading, vy: 0, v: 0, grounded: true });
   Object.assign(game.view, { yaw: spawn.heading, pitch: 0.02 });
+  game.grass.update(0, game.player, true);
   game.traffic.update(0.01, game.player, true);
   game.crowd.update(0.01, game.player, true);
 }
@@ -219,7 +222,7 @@ function follow(dt) {
     const s = Math.sin(t.heading), c = Math.cos(t.heading);
     v.bob = (v.bob || 0) + (car ? 0 : t.v * dt * (t.v > 3 ? 2.5 : 4.25));
     const k = car ? 0 : Math.min(t.v / 2, 1), up = Math.sin(v.bob * 2) * 0.022 * k, sway = Math.sin(v.bob) * 0.014 * k;
-    const seat = car?.bike ? [0, car.T.seat + 0.74, -0.06] : car?.type === 'bus' ? [0.7, 2.1, car.T.seatZ] : car ? [car.T.half * 0.42, car.type === 'sports' ? 0.98 : car.T.cab[5] * 0.8, car.type === 'sports' ? 0.1 : 0.12] : [0, 1.66 + up, 0.12];
+    const seat = car?.bike ? [0, car.T.seat + 0.8, 0.1] : car?.type === 'bus' ? [0.7, 2.1, car.T.seatZ] : car ? [car.T.half * 0.42, car.type === 'sports' ? 0.98 : car.T.cab[5] * 0.8, car.type === 'sports' ? 0.1 : 0.12] : [0, 1.66 + up, 0.12];
     camera.position.set(t.x - c * seat[0] + s * seat[2] - Math.cos(v.yaw) * sway, t.y + seat[1], t.z + s * seat[0] + c * seat[2] + Math.sin(v.yaw) * sway);
     aim.set(camera.position.x + Math.sin(v.yaw) * Math.cos(v.pitch), camera.position.y - Math.sin(v.pitch), camera.position.z + Math.cos(v.yaw) * Math.cos(v.pitch));
     camera.up.set(0, 1, 0);
@@ -321,6 +324,7 @@ game.step = (dt) => {
   hud(dt);
   moveSun(f);
   game.trees.update(aim);
+  game.grass.update(dt, aim);
 };
 
 function frame(now) {

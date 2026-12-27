@@ -3,13 +3,14 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { inside } from './physics.js';
 import * as tex from './textures.js';
+import { surface, kerbs, photo } from './ground.js';
 
 const SPLAT = 2048;
 
 export function buildWorld(scene, map, phys, roads) {
   const splat = paintGround(map, phys, roads);
   scene.add(terrain(map, phys, splat));
-  scene.add(roadMeshes(roads, phys), buildingMeshes(map, phys), lamps(roads, phys));
+  scene.add(roadMeshes(roads, phys), buildingMeshes(map, phys), lamps(roads, phys), kerbs(roads, phys));
   const trees = new Trees(map, phys, roads);
   scene.add(trees.group);
   return { trees, splat };
@@ -29,7 +30,7 @@ function paintGround(map, phys, roads) {
   const n = map.n - 1, tile = SPLAT / n;
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const x = (i + 0.5) * map.cell - map.half, z = (j + 0.5) * map.cell - map.half, s = Math.min(slopeAt(phys, x, z) / 0.16, 1), v = r() * 5;
-    g.fillStyle = `rgb(${112 - 62 * s + v},${112 - 48 * s + v},${72 - 38 * s + v})`;
+    g.fillStyle = `rgb(${106 - 56 * s + v},${113 - 49 * s + v},${64 - 30 * s + v})`;
     g.fillRect(i * tile, j * tile, tile + 1, tile + 1);
   }
   g.translate(SPLAT / 2, SPLAT / 2);
@@ -47,15 +48,7 @@ function terrain(map, phys, splat) {
   const group = new THREE.Group(), n = map.n, S = 40;
   const mapTex = new THREE.CanvasTexture(splat);
   mapTex.colorSpace = THREE.SRGBColorSpace; mapTex.flipY = false; mapTex.anisotropy = 4;
-  const detail = tex.detail(), mat = new THREE.MeshLambertMaterial({ map: mapTex });
-  mat.onBeforeCompile = (s) => {
-    s.uniforms.detail = { value: detail };
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vGround;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = position.xz;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vGround;\nuniform sampler2D detail;')
-      .replace('#include <map_fragment>', `#include <map_fragment>
-        float d1 = texture2D(detail, vGround / 3.5).r, d2 = texture2D(detail, vGround / 47.0).r;
-        diffuseColor.rgb *= (0.35 + 1.2 * d1) * (0.45 + d2);`);
-  };
+  const mat = surface(new THREE.MeshLambertMaterial({ map: mapTex }), 'grass', 3.2, { bump: 0.5, steep: 'forest' });
   const H = (i, j) => phys.heights[j * n + i];
   for (let cj = 0; cj < n - 1; cj += S) for (let ci = 0; ci < n - 1; ci += S) {
     const pos = [], nor = [], uv = [], idx = [], w = Math.min(S, n - 1 - ci) + 1, h = Math.min(S, n - 1 - cj) + 1;
@@ -87,8 +80,8 @@ export function geometry(pos, uv, idx, nor, col) {
 
 function roadMeshes(roads, phys) {
   const kinds = {
-    dirt: { t: tex.dirt(), lift: 0.05, off: -2 },
-    pave: { t: tex.paving(), lift: 0.06, off: -3 },
+    dirt: { photo: ['path', 2.4], t: tex.dirt(), lift: 0.05, off: -2 },
+    pave: { photo: ['paving', 3], t: tex.paving(), lift: 0.06, off: -3 },
     plain: { t: tex.road(2), lift: 0.07, off: -4 },
     two: { t: tex.road(2, { dashed: true, edges: true, width: 7.5 }), lift: 0.09, off: -5 },
     main: { t: tex.road(3, { dashed: true, edges: true, width: 10.5 }), lift: 0.11, off: -6 },
@@ -130,7 +123,8 @@ function roadMeshes(roads, phys) {
   }
   const group = new THREE.Group();
   for (const K of Object.values(kinds)) {
-    const m = new THREE.Mesh(geometry(K.pos, K.uv, K.idx), new THREE.MeshLambertMaterial({ map: K.t, polygonOffset: true, polygonOffsetFactor: K.off, polygonOffsetUnits: K.off * 4 }));
+    const mat = new THREE.MeshLambertMaterial({ map: K.t, polygonOffset: true, polygonOffsetFactor: K.off, polygonOffsetUnits: K.off * 4 });
+    const m = new THREE.Mesh(geometry(K.pos, K.uv, K.idx), surface(mat, ...(K.photo || ['asphalt', 2.6])));
     m.receiveShadow = true;
     group.add(m);
   }

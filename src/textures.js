@@ -1,4 +1,4 @@
-// Every world texture is painted at start-up, so there is nothing to download.
+// Textures painted at start-up; photo surfaces are laid over some of them (see ground.js).
 import * as THREE from 'three';
 
 export function rng(seed) {
@@ -29,30 +29,10 @@ function speckle(g, w, h, r, n, colors, size = 2) {
   }
 }
 
-// Greyscale, multiplied over the ground colour close to the camera.
-export const detail = () => paint(512, 512, (g, w, h, r) => {
-  g.fillStyle = '#8c8c8c'; g.fillRect(0, 0, w, h);
-  for (let i = 0; i < 260; i++) {
-    const x = r() * w, y = r() * h, s = 15 + r() * 45, v = r() < 0.5 ? 0 : 255;
-    for (const ox of [-w, 0, w]) for (const oy of [-h, 0, h]) {
-      const f = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, s);
-      f.addColorStop(0, `rgba(${v},${v},${v},.10)`); f.addColorStop(1, `rgba(${v},${v},${v},0)`);
-      g.fillStyle = f; g.fillRect(x + ox - s, y + oy - s, s * 2, s * 2);
-    }
-  }
-  for (let i = 0; i < 16000; i++) {
-    const v = 70 + r() * 150;
-    g.strokeStyle = `rgba(${v},${v},${v},.5)`;
-    const x = r() * w, y = r() * h;
-    g.beginPath(); g.moveTo(x, y); g.lineTo(x + r() * 5 - 2.5, y - 2 - r() * 6); g.stroke();
-  }
-}, { srgb: false });
-
 // u runs across the road, v along it (one repeat = 12 m).
 export function road(lanes, { dashed = false, edges = false, width = 6 } = {}) {
-  return paint(512, 512, (g, w, h, r) => {
+  return paint(1024, 1024, (g, w, h, r) => {
     g.fillStyle = '#5c5b58'; g.fillRect(0, 0, w, h);
-    speckle(g, w, h, r, 26000, ['#525150', '#676562', '#585755', '#716f6a'], 2.2);
     const m = w / width;
     for (let i = 0; i < lanes; i++) for (const side of [0.28, 0.72]) {
       const x = ((i + side) / lanes) * w, s = 0.45 * m, f = g.createLinearGradient(x - s, 0, x + s, 0);
@@ -67,7 +47,7 @@ export function road(lanes, { dashed = false, edges = false, width = 6 } = {}) {
     g.fillStyle = 'rgba(222,222,214,.86)';
     if (edges) { g.fillRect(0.25 * m, 0, 0.14 * m, h); g.fillRect(w - 0.39 * m, 0, 0.14 * m, h); }
     if (dashed) for (let i = 1; i < lanes; i++) g.fillRect((i / lanes) * w - 0.07 * m, 0, 0.14 * m, h * 0.36);
-    if (!edges) for (const x of [0, w - 14]) { g.fillStyle = 'rgba(128,116,94,.55)'; g.fillRect(x, 0, 14, h); }
+    if (!edges) for (const x of [0, w - 28]) { g.fillStyle = 'rgba(128,116,94,.55)'; g.fillRect(x, 0, 28, h); }
   });
 }
 
@@ -80,7 +60,6 @@ export const paving = (tone = '#b9b3a6') => paint(256, 256, (g, w, h, r) => {
 
 export const dirt = () => paint(256, 256, (g, w, h, r) => {
   g.fillStyle = '#8d7a5c'; g.fillRect(0, 0, w, h);
-  speckle(g, w, h, r, 7000, ['#7c6a4e', '#9d8a6b', '#a89879', '#6f5f46'], 3);
 });
 
 export const marble = () => paint(512, 512, (g, w, h, r) => {
