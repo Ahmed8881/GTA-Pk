@@ -158,6 +158,23 @@ function wheel(r) {
   return mergeGeometries(parts).rotateZ(-Math.PI / 2); // hub faces +x
 }
 
+// Real spokes smear into a disc at speed; without this they strobe and seem to turn backwards.
+let blurTex;
+export function blurRim(spokes, radius, out, side = 1) {
+  if (!blurTex) {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const g = c.getContext('2d'), f = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    for (const [k, v] of [[0, 'rgba(190,194,198,1)'], [0.2, 'rgba(150,154,158,.95)'], [0.3, 'rgba(95,98,102,.75)'], [0.75, 'rgba(120,124,128,.7)'], [0.9, 'rgba(200,204,208,.95)'], [1, 'rgba(60,60,62,0)']]) f.addColorStop(k, v);
+    g.fillStyle = f; g.fillRect(0, 0, 128, 128);
+    blurTex = new THREE.CanvasTexture(c); blurTex.colorSpace = THREE.SRGBColorSpace;
+  }
+  const mat = new THREE.MeshStandardMaterial({ map: blurTex, transparent: true, opacity: 0, metalness: 0.6, roughness: 0.35, depthWrite: false });
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(radius, 32).rotateY((Math.PI / 2) * side).translate(out * side, 0, 0), mat);
+  disc.visible = false;
+  spokes.add(disc);
+  return { fade(k) { disc.visible = k > 0.02; mat.opacity = k * 0.92; } };
+}
+
 const cache = {};
 export function makeCar(type, color) {
   const T = TYPES[type], C = (cache[type] ||= {
@@ -178,8 +195,8 @@ export function makeCar(type, color) {
     const pivot = new THREE.Group(), m = new THREE.Mesh(C.wheel, cache.trimMat);
     pivot.position.set(s * (T.half - T.r * 0.3), T.r, z);
     if (s < 0) m.rotation.y = Math.PI;
-    pivot.add(m); group.add(pivot); wheels.push({ pivot, mesh: m, front: z > 0, side: s });
+    pivot.add(m); group.add(pivot); wheels.push({ pivot, mesh: m, front: z > 0, side: s, rim: blurRim(m, T.r * 0.68, T.r * 0.31) });
   }
-  group.traverse((o) => { o.castShadow = o.isMesh; });
+  group.traverse((o) => { o.castShadow = o.isMesh && !o.material.transparent; });
   return { group, body, wheels, T };
 }

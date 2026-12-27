@@ -1,6 +1,6 @@
 // Player driving, ambient traffic and parked cars.
 import * as THREE from 'three';
-import { makeCar, PAINTS, TYPES } from './carmodel.js';
+import { makeCar, blurRim, PAINTS, TYPES } from './carmodel.js';
 
 const GRAVITY = 9.8, WHEELBASE = 2.7;
 // top speed (m/s), acceleration, grip
@@ -8,10 +8,11 @@ const FEEL = { sports: [68, 11, 9], sedan: [48, 5.2, 7], hatch: [38, 4.4, 7], su
 
 export class Car {
   constructor(model, type) {
-    Object.assign(this, model, { type, x: 0, y: 0, z: 0, heading: 0, vx: 0, vz: 0, vy: 0, steer: 0, spin: 0, pitch: 0, roll: 0, lean: 0, dive: 0, mode: 'parked', wait: 0 });
+    Object.assign(this, model, { type, x: 0, y: 0, z: 0, heading: 0, vx: 0, vz: 0, vy: 0, steer: 0, spin: 0, pitch: 0, roll: 0, lean: 0, dive: 0, leanV: 0, diveV: 0, slip: 0, turn: 0, mode: 'parked', wait: 0 });
     [this.top, this.accel, this.grip] = FEEL[type];
     this.len = model.T.len; this.half = model.T.half;
     this.group.rotation.order = 'YXZ';
+    for (const w of this.wheels) Object.assign(w, { spin: 0, rate: 0, drop: 0, blur: 0, rest: w.pivot.position.y });
   }
 
   place(x, z, heading, phys) {
@@ -37,8 +38,28 @@ export class Car {
     this.group.position.set(this.x, this.y, this.z);
     this.group.rotation.set(this.pitch, this.heading, this.roll);
     this.body.rotation.set(this.dive, 0, this.lean);
-    this.spin += (this.speed * dt) / this.T.r;
-    for (const w of this.wheels) { w.pivot.rotation.y = w.front ? this.steer : 0; w.mesh.rotation.x = this.spin * w.side; }
+    const roll = this.speed / this.T.r;
+    for (const w of this.wheels) {
+      // Driven wheels can spin faster than the road, and the handbrake locks the rear pair.
+      const target = this.locked && !w.front ? 0 : roll + (w.front ? 0 : this.burn || 0);
+      w.rate += (target - w.rate) * (1 - Math.exp(-(this.locked && !w.front ? 14 : 25) * dt));
+      w.spin = (w.spin + w.rate * dt) % (Math.PI * 2);
+      w.mesh.rotation.x = w.spin * w.side;
+      w.pivot.position.y = w.rest + w.drop;
+      // Ackermann: the inside wheel turns a little more than the outside one.
+      w.pivot.rotation.y = w.front ? this.steer * (1 + 0.12 * Math.sign(this.steer) * Math.sign(w.pivot.position.x)) : 0;
+      w.rim?.fade(Math.min(Math.max((Math.abs(w.rate) - 18) / 26, 0), 1));
+    }
+  }
+
+  // Each wheel rides its own spring, so bumps and kerbs move the wheel first and the body after.
+  suspend(phys, dt) {
+    const s = Math.sin(this.heading), c = Math.cos(this.heading), sp = Math.sin(this.pitch), sr = Math.sin(this.roll);
+    for (const w of this.wheels) {
+      const { x, z } = w.pivot.position, ground = phys.floor(this.x + s * z + c * x, this.z + c * z - s * x, this.y + 0.4) + 0.04;
+      const plane = this.y - sp * z + sr * x, want = THREE.MathUtils.clamp(ground - plane, -0.09, 0.09);
+      w.drop += (want - w.drop) * (1 - Math.exp(-28 * dt));
+    }
   }
 
   drive(dt, input, game) {
@@ -51,17 +72,26 @@ export class Car {
     if (!input.throttle) f -= Math.sign(f) * Math.min((1.4 + v * 0.07) * dt, v);
     f += Math.sin(this.pitch) * GRAVITY * 0.7 * dt * (v > 0.4 || input.throttle ? 1 : 0);
     const max = 0.62 / (1 + v * 0.075);
-    this.steer += (input.steer * max - this.steer) * Math.min(dt * 7, 1);
+    // Hands turn the wheel at a finite rate and it self-centres faster than it turns in.
+    const want = input.steer * max, rate = (Math.abs(want) < Math.abs(this.steer) ? 2.6 : 1.5) / (1 + v * 0.02);
+    this.turn += (THREE.MathUtils.clamp((want - this.steer) * 9, -rate, rate) - this.turn) * (1 - Math.exp(-16 * dt));
+    this.steer += this.turn * dt;
+    this.locked = input.brake && v > 0.5;
+    this.burn = input.throttle > 0 && f > -0.5 && f < 9 ? this.accel * (1 - f / 9) * 1.6 : 0;
     side *= Math.exp(-(input.brake && v > 6 ? 1.3 : this.grip) * dt);
     const yaw = (f / WHEELBASE) * Math.tan(this.steer) * (input.brake && v > 6 ? 1.7 : 1);
     // Momentum keeps pointing the old way while the nose turns, which is what makes it slide.
     this.vx = s * f + c * side; this.vz = c * f - s * side;
     this.heading += yaw * dt;
-    this.lean += (THREE.MathUtils.clamp(yaw * f * 0.006, -0.06, 0.06) - this.lean) * Math.min(dt * 6, 1);
-    this.dive += (THREE.MathUtils.clamp(-((f - before) / Math.max(dt, 1e-3)) * 0.0035, -0.03, 0.045) - this.dive) * Math.min(dt * 6, 1);
+    // Body roll and pitch are damped springs: the car leans in, settles and rocks slightly when it stops.
+    const lean = THREE.MathUtils.clamp(yaw * f * 0.006, -0.06, 0.06), dive = THREE.MathUtils.clamp(-((f - before) / Math.max(dt, 1e-3)) * 0.0032, -0.03, 0.042);
+    this.leanV += ((lean - this.lean) * 70 - this.leanV * 9) * dt; this.lean += this.leanV * dt;
+    this.diveV += ((dive - this.dive) * 80 - this.diveV * 8) * dt; this.dive += this.diveV * dt;
+    this.slip = v > 5 ? Math.abs(side) : this.burn > 5 && v < 5 ? 3 : 0;
     const steps = Math.ceil((Math.hypot(this.vx, this.vz) * dt) / 0.5) || 1;
     for (let i = 0; i < steps; i++) { this.x += (this.vx * dt) / steps; this.z += (this.vz * dt) / steps; this.crash(game); }
     this.settle(game.phys, dt);
+    this.suspend(game.phys, dt);
     this.sync(dt);
   }
 
@@ -171,14 +201,17 @@ export class Traffic {
       if (over > 0) { roads.at(car.edge, car.edge.len, car.off, p); p.x += Math.sin(p.heading) * over; p.z += Math.cos(p.heading) * over; } else roads.at(car.edge, car.s + ahead, car.off, p);
       let turn = Math.atan2(p.x - car.x, p.z - car.z) - car.heading;
       turn = Math.atan2(Math.sin(turn), Math.cos(turn));
-      car.steer += (THREE.MathUtils.clamp(turn * 1.3, -0.6, 0.6) - car.steer) * Math.min(dt * 8, 1);
-      car.heading += THREE.MathUtils.clamp(turn * 3.2, -1.3, 1.3) * Math.min(car.v / 4, 1) * dt;
+      // Turn rate follows the wheel angle, exactly as for the player, so tyres and path agree.
+      const aimAt = Math.atan2(2 * WHEELBASE * Math.sin(THREE.MathUtils.clamp(turn, -1.4, 1.4)), ahead);
+      car.steer += (THREE.MathUtils.clamp(aimAt, -0.62, 0.62) - car.steer) * (1 - Math.exp(-5 * dt));
+      car.heading += (car.v / WHEELBASE) * Math.tan(car.steer) * dt;
       roads.at(car.edge, car.s, car.off, p);
-      const pull = Math.min(dt * 1.6, 1);
+      // Drift back to the lane no faster than a real car could slide across it.
+      const ox = p.x - car.x, oz = p.z - car.z, pull = Math.min(dt * 0.9, (Math.min(car.v * 0.1, 1.1) * dt) / (Math.hypot(ox, oz) || 1));
       car.vx = Math.sin(car.heading) * car.v; car.vz = Math.cos(car.heading) * car.v;
-      car.x += car.vx * dt + (p.x - car.x) * pull; car.z += car.vz * dt + (p.z - car.z) * pull;
+      car.x += car.vx * dt + ox * pull; car.z += car.vz * dt + oz * pull;
       if (Math.hypot(p.x - car.x, p.z - car.z) > 12) { car.x = p.x; car.z = p.z; car.heading = p.heading; }
-      if (dist < 200) car.settle(phys, dt); else { car.y = phys.terrain(car.x, car.z) + 0.04; car.pitch = car.roll = 0; }
+      if (dist < 60) { car.settle(phys, dt); car.suspend(phys, dt); } else if (dist < 200) car.settle(phys, dt); else { car.y = phys.terrain(car.x, car.z) + 0.04; car.pitch = car.roll = 0; }
       car.sync(dt);
     }
   }
@@ -212,7 +245,9 @@ export function sportsCar(gltf) {
     const pivot = new THREE.Group(), mesh = new THREE.Group();
     box.setFromObject(o, true); box.getCenter(pivot.position); r = (box.max.y - box.min.y) / 2;
     group.add(pivot); pivot.add(mesh); group.updateMatrixWorld(true); mesh.attach(o);
-    wheels.push({ pivot, mesh, front: /Front/.test(o.name), side: 1 });
+    const w = { pivot, mesh, front: /Front/.test(o.name), side: 1 };
+    w.rim = blurRim(mesh, r * 0.72, 0.1, Math.sign(pivot.position.x));
+    wheels.push(w);
   }
   return new Car({ group, body, wheels, T: { ...TYPES.sedan, len: 4.4, half: 1.08, r } }, 'sports');
 }
