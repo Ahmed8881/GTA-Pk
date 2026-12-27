@@ -13,7 +13,7 @@ const BEDS = [[53.8, -70.8, 59.2, -72.1, 61.1, -66.6, 55.2, -65], [95.6, -84.3, 
 
 const C = Math.cos(APEX.angle), S = Math.sin(APEX.angle);
 export const toWorld = (x, z) => [APEX.x + x * C + z * S, APEX.z - x * S + z * C];
-const toLocal = (x, z) => { const a = x - APEX.x, b = z - APEX.z; return [a * C - b * S, a * S + b * C]; };
+export const toLocal = (x, z) => { const a = x - APEX.x, b = z - APEX.z; return [a * C - b * S, a * S + b * C]; };
 const localPoly = (p) => p.flatMap((_, i) => (i % 2 ? [] : toLocal(p[i], p[i + 1])));
 
 export function buildMosque(scene, phys, base) {

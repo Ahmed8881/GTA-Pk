@@ -55,6 +55,9 @@ export class Player extends Person {
     if (this.grounded) this.y = damp(this.y, floor, 18, dt);
     else { this.vy -= 12 * dt; this.y += this.vy * dt; if (this.y <= floor && this.vy <= 0) { this.y = floor; this.grounded = true; } }
     this.animate(this.grounded ? dt : dt * 0.25);
+    // One footstep per stride, taken from distance walked.
+    if (this.grounded) this.stride = (this.stride || 0) + this.v * dt;
+    if (this.stride > (this.v > 3 ? 1.25 : 0.74)) { this.stride = 0; game.audio.step(game.indoors || game.roads.nearest(this.x, this.z).gap > 0, this.v > 3); }
   }
 
   avoidCar(p, car) {

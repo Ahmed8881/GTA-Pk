@@ -5,11 +5,12 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import { Physics } from './physics.js';
 import { Roads } from './roads.js';
 import { buildWorld } from './world.js';
-import { buildMosque, toWorld, APEX } from './mosque.js';
+import { buildMosque, toWorld, toLocal, APEX } from './mosque.js';
 import { makeCar, PAINTS } from './carmodel.js';
 import { Car, Traffic, sportsCar } from './cars.js';
 import { Player, Crowd } from './people.js';
 import { Audio } from './audio.js';
+import { Effects } from './effects.js';
 import { check } from './login.js';
 
 const $ = (s) => document.querySelector(s);
@@ -102,6 +103,7 @@ async function load() {
   scene.add(game.player.group);
   game.traffic = new Traffic(game, 26);
   game.crowd = new Crowd(game, models, clips, 20);
+  game.effects = new Effects(scene, phys);
   game.minimap = makeMinimap(splat, map, roads);
   respawn();
   renderer.compile(scene, camera);
@@ -172,6 +174,7 @@ function enterCar(car) {
 }
 function leaveCar(force) {
   const car = game.car;
+  if (car) car.body.visible = true;
   if (!car || (!force && Math.abs(car.speed) > 7)) return;
   const p = game.player, s = Math.sin(car.heading), c = Math.cos(car.heading);
   // Right-hand drive: step out on the right unless something is in the way.
@@ -192,6 +195,27 @@ const eye = new THREE.Vector3(), aim = new THREE.Vector3();
 function follow(dt) {
   const v = game.view, car = game.car, t = car || game.player;
   v.idle += dt;
+  // First person: eyes at head height with a gentle step bob, or in the driver's seat (on the right in Pakistan).
+  const first = v.first;
+  if (!car) t.group.visible = !first;
+  camera.near = first ? 0.08 : 0.25;
+  if (car) car.body.visible = !(first && car.type !== 'sports');
+  if (first) {
+    if (car && v.idle > 1.2) { const d = Math.atan2(Math.sin(car.heading - v.yaw), Math.cos(car.heading - v.yaw)); v.yaw += d * (1 - Math.exp(-7 * dt)); v.pitch += (0.04 - v.pitch) * (1 - Math.exp(-3 * dt)); }
+    const s = Math.sin(t.heading), c = Math.cos(t.heading);
+    v.bob = (v.bob || 0) + (car ? 0 : t.v * dt * (t.v > 3 ? 2.5 : 4.25));
+    const k = car ? 0 : Math.min(t.v / 2, 1), up = Math.sin(v.bob * 2) * 0.022 * k, sway = Math.sin(v.bob) * 0.014 * k;
+    const seat = car ? [car.T.half * 0.42, car.type === 'sports' ? 0.98 : car.T.cab[5] * 0.8, car.type === 'sports' ? 0.1 : 0.12] : [0, 1.66 + up, 0.12];
+    camera.position.set(t.x - c * seat[0] + s * seat[2] - Math.cos(v.yaw) * sway, t.y + seat[1], t.z + s * seat[0] + c * seat[2] + Math.sin(v.yaw) * sway);
+    aim.set(camera.position.x + Math.sin(v.yaw) * Math.cos(v.pitch), camera.position.y - Math.sin(v.pitch), camera.position.z + Math.cos(v.yaw) * Math.cos(v.pitch));
+    camera.up.set(0, 1, 0);
+    camera.lookAt(aim);
+    if (car) camera.rotateZ(car.roll + car.lean);
+    camera.fov = 70 + (car ? Math.min(Math.abs(car.speed) * 0.2, 10) : 0);
+    camera.updateProjectionMatrix();
+    aim.set(t.x, t.y, t.z);
+    return;
+  }
   if (car && v.idle > 1.2 && Math.abs(car.speed) > 2) {
     // Drift the camera back behind the car once the mouse has been still for a moment.
     const back = car.heading + (car.speed < -2 ? Math.PI : 0), d = Math.atan2(Math.sin(back - v.yaw), Math.cos(back - v.yaw));
@@ -256,6 +280,7 @@ game.step = (dt) => {
   };
   if (pressed.has('KeyE') || pressed.has('KeyF')) { const c = game.car ? null : nearestCar(); if (c) enterCar(c); else leaveCar(); }
   if (pressed.has('KeyR')) respawn();
+  if (pressed.has('KeyV')) game.view.first = !game.view.first;
   if (pressed.has('KeyK')) $('#keys').hidden = !$('#keys').hidden;
   pressed.clear();
   const { car, player } = game;
@@ -273,6 +298,10 @@ game.step = (dt) => {
   game.traffic.update(dt, f);
   game.crowd.update(dt, f);
   for (const c of game.cars) if (c.mode === 'parked') c.group.visible = Math.hypot(c.x - f.x, c.z - f.z) < 500;
+  const [lx, lz] = toLocal(f.x, f.z);
+  game.indoors = Math.abs(lx) < 37 && Math.abs(lz) < 34;
+  game.effects.update(dt, car, !!car && game.roads.nearest(car.x, car.z, (r) => r.drive).gap < 0.5);
+  game.audio.ambience(dt, { speed: car ? car.speed : 0, slip: car ? car.slip : 0, indoors: game.indoors, inCar: !!car });
   follow(dt);
   hud(dt);
   moveSun(f);

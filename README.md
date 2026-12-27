@@ -22,6 +22,7 @@ The game opens in your browser. Log in to start.
 | Shift | Run |
 | Space | Jump, handbrake |
 | E | Get in or out of any car |
+| V | First-person view on or off |
 | H | Horn |
 | R | Back to the mosque |
 | K | Hide the key list |

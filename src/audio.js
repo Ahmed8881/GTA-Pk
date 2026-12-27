@@ -10,7 +10,39 @@ export class Audio {
     this.filter.connect(this.gain).connect(this.out);
     const b = (this.noise = c.createBuffer(1, c.sampleRate, c.sampleRate)), d = b.getChannelData(0);
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    this.wind = this.loop('lowpass', 420); this.tyres = this.loop('bandpass', 900, 5); this.road = this.loop('lowpass', 240);
+    this.nextBird = 1;
   }
+
+  // Endless filtered noise: wind, road roar, tyre squeal.
+  loop(type, freq, q = 0.7) {
+    const c = this.ctx, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.noise; s.loop = true; f.type = type; f.frequency.value = freq; f.Q.value = q; g.gain.value = 0;
+    s.connect(f).connect(g).connect(this.out); s.start();
+    return { f, g };
+  }
+
+  // Wind rises with speed and height; birds sing near trees; inside the hall everything is hushed.
+  ambience(dt, { speed, slip, indoors, inCar }) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, v = Math.abs(speed), set = (n, x) => n.g.gain.setTargetAtTime(x, t, 0.15);
+    set(this.wind, (indoors ? 0.012 : 0.045) + Math.min(v / 60, 1) * 0.16);
+    set(this.road, inCar ? Math.min(v / 30, 1) * 0.3 : 0);
+    set(this.tyres, inCar && slip > 2 ? Math.min((slip - 2) / 6, 1) * 0.5 : 0);
+    this.tyres.f.frequency.setTargetAtTime(750 + Math.min(slip, 12) * 40, t, 0.1);
+    if ((this.nextBird -= dt) > 0) return;
+    this.nextBird = 0.8 + Math.random() * 4;
+    if (indoors || (inCar && v > 8)) return;
+    const base = 2300 + Math.random() * 1900, loud = 0.008 + Math.random() * 0.02;
+    for (let i = 0, n = 2 + ((Math.random() * 4) | 0); i < n; i++) {
+      const o = this.ctx.createOscillator(), g = this.ctx.createGain(), at = t + i * (0.09 + Math.random() * 0.07);
+      o.frequency.setValueAtTime(base, at); o.frequency.exponentialRampToValueAtTime(base * (0.8 + Math.random() * 0.5), at + 0.07);
+      g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(loud, at + 0.015); g.gain.linearRampToValueAtTime(0, at + 0.08);
+      o.connect(g).connect(this.out); o.start(at); o.stop(at + 0.1);
+    }
+  }
+
+  step(soft, run) { this.burst(soft ? 260 : 900, (soft ? 0.09 : 0.07) * (run ? 1.7 : 1), 0.07); }
 
   engine(on, speed, throttle, top) {
     if (!this.ctx) return;
