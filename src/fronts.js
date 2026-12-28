@@ -51,6 +51,7 @@ export function loadFronts(props, gltf) {
 export function frontage({ phys, props, signs, r, roads }, b) {
   const food = b.cx > 155 && b.cx < 285 && b.cz > 566 && b.cz < 735, S = STREETS[food ? 'food' : b.kind === 'w' ? 'w' : b.kind === 'c' || b.kind === 'o' ? 'c' : 'r'];
   const brick = r() < S.brick, tint = brick ? 0xff0000 : pick(r, food ? BRIGHT : COLOURS), style = pick(r, S.upper), top = pick(r, S.top), wood = pick(r, [0xffffff, 0xffffff, 0xe8d8c8, 0xd8e4e8]);
+  b.plinth = true;
   b.tint = brick ? null : new THREE.Color(tint).toArray();
   for (const e of b.edges) {
     if (e.len < 2.6) continue;

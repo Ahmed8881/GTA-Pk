@@ -59,11 +59,13 @@ function shape({ shell, r }, b) {
   const C = shell.at(b.cx, b.cz), tall = b.floors > 5, { kind } = b;
   const style = b.tint === null ? 'brick' : b.tint ? (kind === 'c' ? 'plaza' : 'plaster') : kind === 'h' ? (r() < 0.42 ? 'plaster' : r() < 0.45 ? 'stone' : r() < 0.5 ? 'modern' : r() < 0.4 ? 'brick' : 'plaster') : kind === 'c' ? pick(r, tall ? ['glass', 'ribbon', 'panel', 'glass', 'fins'] : ['plaza', 'plaza', 'plaza', 'ribbon', 'panel']) : pick(r, STYLE[kind]);
   b.tint = b.tint || (style === 'brick' ? [1, 1, 1] : pick(r, /[hawr]/.test(kind) ? WALLS : PLAZA));
-  const y0 = b.base - 0.5, shops = kind === 'c' ? b.top + Math.min(3.6, b.y1 - b.top) : 0, front = pick(r, ['shutters', 'showroom', 'veranda']);
+  const deep = b.base - 0.5, y0 = b.plinth ? b.top : deep, shops = kind === 'c' ? b.top + Math.min(3.6, b.y1 - b.top) : 0, front = pick(r, ['shutters', 'showroom', 'veranda']);
   const curved = b.edges.reduce((s, e) => s + e.len, 0) / b.n < 4.5 && b.n > 9;
   let run = 0;
   for (const e of b.edges) {
     const from = curved ? run : undefined; run += e.len;
+    // On a slope the modelled front stands on a plain footing.
+    if (b.plinth && b.top > deep + 0.6) shell.wall(C, e.ax, e.az, e.bx, e.bz, deep, b.top, b.top, L.blank, [0.42, 0.39, 0.35], 0.7);
     if (shops) shell.wall(C, e.ax, e.az, e.bx, e.bz, y0, shops, b.top + 0.3, tall ? L.showroom : L[front], b.tint, 0.85, from);
     if (!shops || b.y1 > shops + 1) shell.wall(C, e.ax, e.az, e.bx, e.bz, shops || y0, b.y1, shops || b.top, L[style], b.tint, shops ? 1 : 0.74, from);
   }
