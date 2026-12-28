@@ -22,7 +22,8 @@ export function buildCity(scene, map, phys, roads, landmarks) {
   // Give each real shop to the nearest market building.
   const named = new Map();
   for (const [k, name, x, z] of map.pois) if (k === 'shop' && signs.shops.has(name)) { const c = `${Math.floor(x / 60)}|${Math.floor(z / 60)}`; named.has(c) ? named.get(c).push([x, z, signs.shops.get(name)]) : named.set(c, [[x, z, signs.shops.get(name)]]); }
-  const list = map.buildings.map((b, i) => footprint(b, map.kinds[i] === 'z' ? 'c' : map.kinds[i], phys));
+  // 'f' has a Blender model of its own.
+  const list = map.buildings.flatMap((b, i) => (map.kinds[i] === 'f' ? [] : [footprint(b, map.kinds[i] === 'z' ? 'c' : map.kinds[i], phys)]));
   // Every building goes in before any detail, so that walls and porches can keep clear of the neighbours.
   for (const b of list) phys.addSolid(b.p, b.base - 0.5, b.y1);
   for (const b of list) { shape(ctx, b); if (b.kind === 'h') house(ctx, b); else if (/[wr]/.test(b.kind)) row(ctx, b); else if (b.kind === 'c') market(ctx, b, named); else public_(ctx, b); }

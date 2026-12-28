@@ -7,7 +7,7 @@ const CITIES = {
   // Origin Faisal Mosque; reaches Centaurus, Blue Area, D-Chowk and the Pakistan Monument. `flat`: [x, z, level radius, eases out over].
   islamabad: { lat: 33.7297, lon: 73.0372, cx: 1400, cz: 800, half: 4200, osm: 'osm-city.json', out: ['map.json', 'height.bin'], flat: [[75, -25, 185, 140]], level: [60, 60] },
   // Origin Minar-e-Pakistan; reaches Azadi Chowk, Badshahi Mosque, the Fort and most of the Walled City.
-  lahore: { lat: 31.5925, lon: 74.3095, cx: 200, cz: 300, half: 1700, osm: 'osm-lahore.json', out: ['lahore.json', 'lahore.bin'], flat: [[0, 0, 170, 120], [62, 486, 125, 60]], level: [0, 0], passes: 26 },
+  lahore: { lat: 31.5925, lon: 74.3095, cx: 200, cz: 300, half: 1700, osm: 'osm-lahore.json', out: ['lahore.json', 'lahore.bin'], flat: [[0, 0, 170, 120], [130, 470, 245, 90], [530, 440, 285, 90]], level: [0, 0], passes: 26 },
 };
 const NAME = process.argv[2] || 'islamabad', CITY = CITIES[NAME], LAHORE = NAME === 'lahore';
 const LAT0 = CITY.lat, LON0 = CITY.lon, CX = CITY.cx, CZ = CITY.cz, HALF = CITY.half, CELL = 20, N = (2 * HALF) / CELL + 1, X0 = CX - HALF, Z0 = CZ - HALF;
@@ -16,7 +16,8 @@ const UA = { 'User-Agent': 'osm-game-builder/1.0' };
 // Hand-modelled in src/mosque.js and src/landmarks.js: Faisal Mosque, Centaurus (mall twice, three towers), Saudi Pak Tower, Parliament.
 const MODELLED = new Set([12715128, 472380415, 472383520, 472380420, 472383521, 472383522, 23520214, 23511096,
   // Lahore (src/lahore.js): Minar-e-Pakistan, Badshahi Mosque, Hazuri Bagh, Alamgiri and Roshnai gates, Samadhi, Iqbal's tomb.
-  232401426, 12271286, 475247487, 605803675, 604159939, 105841052, 291782545, 316466012]);
+  232401426, 12271286, 475247487, 605803675, 604159939, 105841052, 291782545, 316466012,
+  604159945, 604159948, 604159953, 604901480, 604901488, 604901489, 1486195894]);
 const toXZ = (p) => [(p.lon - LON0) * MX, -(p.lat - LAT0) * MZ];
 
 async function cached(name, load) {
@@ -241,7 +242,20 @@ function lahore(map, elements) {
   for (const r of up) { r.h = []; for (let i = 0; i < r.p.length; i += 2) { const t = Math.min((far.get(key(r.p[i], r.p[i + 1])) ?? 1e9) / CLIMB, 1); r.h.push(Math.round(DECK * t * t * (3 - 2 * t) * 100)); } }
   // The lanes of the Walled City are a few steps wide.
   for (const r of map.roads) if (/^(living_street|service|residential)$/.test(r.k) && !r.l) r.w = r.k === 'residential' ? 5 : r.k === 'living_street' ? 3.4 : 3;
+  // Paths stop where the monuments' own paving begins.
+  const covered = (x, z) => { x /= 10; z /= 10; const u = (x - 61) * 0.981 - (z - 486.5) * 0.194, v = (x - 61) * 0.194 + (z - 486.5) * 0.981; return Math.hypot(x + 1.4, z + 1.4) < 72 || (Math.abs(u) < 90 && Math.abs(v) < 90) || (u > 80 && u < 109 && Math.abs(v) < 14); };
+  map.roads = map.roads.flatMap((r) => {
+    if (!/^(footway|path|steps|pedestrian|cycleway|service)$/.test(r.k)) return [r];
+    const runs = []; let run = [];
+    for (let i = 0; i < r.p.length; i += 2) if (covered(r.p[i], r.p[i + 1])) { if (run.length > 2) runs.push(run); run = []; } else run.push(r.p[i], r.p[i + 1]);
+    if (run.length > 2) runs.push(run);
+    return runs.map((p) => ({ ...r, p }));
+  });
   map.walls = [];
+  // Old buildings in and round the fort are modelled in Blender (tools/blender/fort.py).
+  const old = elements.find((e) => e.id === 105841051).geometry.map(toXZ), keep = [...map.kinds];
+  map.buildings.forEach((b, i) => { const n = (b.length - 1) / 2; let x = 0, z = 0; for (let j = 1; j < b.length; j += 2) { x += b[j] / 10 / n; z += b[j + 1] / 10 / n; } if (within(old, x, z) || (x > 235 && x < 335 && z > 325 && z < 560)) keep[i] = 'f'; });
+  map.kinds = keep.join('');
   for (const e of elements) {
     const t = e.tags || {}, kind = e.id === 105841051 ? 'fort' : /castle_wall|city_wall/.test(t.historic || t.wall || t.barrier || '') ? 'fort' : t.barrier === 'wall' ? 'wall' : '';
     if (kind && e.geometry) for (const run of clip(e.geometry.map(toXZ))) map.walls.push({ k: kind, p: q(run) });
