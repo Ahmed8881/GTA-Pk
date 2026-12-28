@@ -6,7 +6,8 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import { Physics } from './physics.js';
 import { Roads } from './roads.js';
 import { buildWorld } from './world.js';
-import { buildMosque, toWorld, toLocal, APEX } from './mosque.js';
+import { CITIES } from './cities.js';
+import { raise } from './flyover.js';
 import { dress } from './dress.js';
 import { makeVehicle, Traffic, sportsCar } from './cars.js';
 import { Player, Crowd } from './people.js';
@@ -16,7 +17,7 @@ import { Effects } from './effects.js';
 import { check } from './login.js';
 
 const $ = (s) => document.querySelector(s);
-const canvas = $('#view'), button = $('#login button'), hint = $('#hint');
+const canvas = $('#view'), hint = $('#hint');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 renderer.shadowMap.enabled = true;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -75,15 +76,16 @@ async function get(url, kind) {
   return r[kind]();
 }
 
-async function load() {
+async function load(city) {
+  game.city = city;
   const gl = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder), model = (n) => gl.loadAsync(`models/${n}.glb`);
-  const [map, raw, sports, ...rest] = await Promise.all([get('data/map.json', 'json'), get('data/height.bin', 'arrayBuffer'), model('sports'), model('player'), model('ped1'), model('ped2'), model('ped3'), model('ped4'), loadPhotos()]);
+  const [map, raw, sports, ...rest] = await Promise.all([get(city.map, 'json'), get(city.heights, 'arrayBuffer'), model('sports'), model('player'), model('ped1'), model('ped2'), model('ped3'), model('ped4'), loadPhotos()]);
   const phys = new Physics(map, Float32Array.from(new Uint16Array(raw), (v) => v / 50)), roads = new Roads(map.roads);
   Object.assign(game, { map, phys, roads });
   makeSky();
-  // The mosque comes first: trees and houses check against its solids.
-  game.mosque = buildMosque(scene, phys, map.base);
-  const { trees, splat, props } = buildWorld(scene, map, phys, roads);
+  raise(roads, phys);
+  game.mosque = city.monument(scene, phys, map, roads);
+  const { trees, splat, props } = buildWorld(scene, map, phys, roads, city);
   trees.finish(renderer, sun, ambient, scene);
   Object.assign(game, { trees, props });
   game.grass = new Grass(scene, map, phys, roads);
@@ -93,13 +95,7 @@ async function load() {
   game.addCar = (car) => { game.cars.push(car); game.bodies.push(car); if (car.rear) game.bodies.push(car.rear); scene.add(car.group); shiny(car.group, 0.55); return car; };
 
   const park = (car, x, z, heading) => game.addCar(car).place(x, z, heading, phys);
-  park(sportsCar(sports), 178, 106, 0.25);
-  const bay = (type, n, x, z, heading) => park(makeVehicle(type, n), x, z, heading);
-  bay('mehran', 0, 184, 104, 0.25); bay('sedan', 0, 172, 108, 0.25); bay('suv', 4, 190, 102, 0.25);
-  bay('cd70', 0, 167.5, 109, 0.25); bay('cg125black', 0, 165.8, 109.5, 0.25); bay('cg125', 0, 164.1, 110, 0.25); bay('cd70black', 0, 162.4, 110.5, 0.25);
-  const lot = (n, x, z, dx, dz, heading) => { for (let i = 0; i < n; i++) { if (i % 4 !== 3) bay(['mehran', 'sedan', 'hatch', 'mehran', 'van', 'cd70'][i % 6], i * 4 + 1, x + dx * i, z + dz * i, heading); } };
-  lot(9, -88, 188, 1.0, 5.4, 1.35);
-  lot(9, 90, -168, 10, -2.6, 0.25);
+  city.park((type, n, x, z, heading) => park(makeVehicle(type, n), x, z, heading), (x, z, heading) => park(sportsCar(sports), x, z, heading));
 
   // Everyone in Pakistani clothes; the same few bodies in different colours read as many people.
   const clips = rest[0].animations, [own, a, b, lady, d] = rest.slice(0, 5).map((p) => p.scene), wear = (m, o, data) => Object.assign(dress(m, o), { userData: data || {} });
@@ -169,11 +165,27 @@ $('#login').addEventListener('submit', async (e) => {
   e.preventDefault();
   const f = new FormData(e.target);
   if (!(await check(f.get('user'), f.get('pass')))) { $('#error').textContent = 'Wrong username or password.'; return; }
-  document.body.classList.remove('login');
-  game.playing = true;
-  game.audio.start();
-  document.activeElement?.blur();
+  $('#login').hidden = true; $('#cities').hidden = false;
+  $('#cities button').focus();
+});
+
+// Only the chosen city is downloaded and built.
+for (const card of document.querySelectorAll('#cities button')) card.addEventListener('click', async () => {
+  for (const b of document.querySelectorAll('#cities button')) b.disabled = true;
+  card.classList.add('loading'); card.querySelector('small').textContent = 'Loading…';
+  game.audio.start(); // needs this click
   lock();
+  await new Promise((r) => setTimeout(r, 60));
+  try { await load(CITIES[card.value]); } catch (err) {
+    console.error(err);
+    $('#cities p').textContent = `${CITIES[card.value].name} failed to load (${err.message}). Reload to try again.`;
+    return;
+  }
+  document.body.classList.remove('login');
+  document.activeElement?.blur();
+  game.playing = true;
+  last = performance.now();
+  requestAnimationFrame(frame);
 });
 
 // ---- Getting in and out ----
@@ -267,12 +279,11 @@ function makeMinimap(splat, map, roads) {
   for (const b of map.buildings) { g.beginPath(); for (let i = 1; i < b.length; i += 2) g.lineTo((b[i] / 10) * k, (b[i + 1] / 10) * k); g.fill(); }
   for (const r of roads.list) { g.beginPath(); for (const [x, z] of r.pts) g.lineTo(x * k, z * k); g.strokeStyle = r.drive ? (/primary|secondary/.test(r.k) ? '#ffe2a0' : '#f3f1ea') : 'rgba(220,205,170,.5)'; g.lineWidth = r.drive ? Math.max(r.w * k, 1.6) : 0.7; g.stroke(); }
   g.fillStyle = '#fff'; g.strokeStyle = '#2f8f5b'; g.lineWidth = 2.5;
-  g.beginPath(); for (const [x, z] of [[-40, -37], [40, -37], [40, 37], [-40, 37]].map((p) => toWorld(...p))) g.lineTo(x * k, z * k); g.closePath(); g.fill(); g.stroke();
+  g.beginPath(); for (const [x, z] of game.city.outline) g.lineTo(x * k, z * k); g.closePath(); g.fill(); g.stroke();
   return { img: c, k, ox, oz };
 }
 const mapCtx = $('#map').getContext('2d'), speedEl = $('#speed'), speedNum = $('#speed b'), placeEl = $('#place');
 let hudClock = 0;
-const SIGHTS = [['Faisal Mosque', 70, -25, 170], ['The Centaurus, F-8', 1172, 2419, 110], ['Pakistan Monument', 2890, 4030, 110], ['Saudi Pak Tower, Blue Area', 2431, 1647, 60], ['Parliament House', 5534, -50, 95], ['D-Chowk', 5190, 30, 60]];
 function sectorAt(x, z) {
   let name = '', d = 1250;
   for (const p of game.map.pois) if (p[0] === 'place' && /suburb|village/.test(p[4])) { const q = Math.hypot(p[2] - x, p[3] - z) * (p[4] === 'village' ? 3 : 1); if (q < d) { d = q; name = p[1]; } }
@@ -291,15 +302,15 @@ function hud(dt) {
   speedEl.hidden = !game.car;
   if (game.car) speedNum.textContent = Math.round(Math.hypot(game.car.vx, game.car.vz) * 3.6);
   const near = game.roads.nearest(t.x, t.z, (r) => r.n);
-  const sight = SIGHTS.find(([, x, z, r]) => Math.hypot(t.x - x, t.z - z) < r), sector = sectorAt(t.x, t.z);
-  placeEl.textContent = sight ? sight[0] : near.gap < 6 ? near.road.n + (sector ? `, ${sector}` : '') : sector || (t.z < -350 ? 'Margalla Hills' : 'Islamabad');
+  const sight = game.city.place(t.x, t.z), sector = sectorAt(t.x, t.z);
+  placeEl.textContent = sight ? sight : near.gap < 6 ? near.road.n + (sector ? `, ${sector}` : '') : sector || game.city.beyond(t.x, t.z);
   const by = !game.car && nearestCar();
   hint.textContent = by ? `Press E to ${by.bike ? 'ride' : 'drive'} the ${by.T.name}` : '';
 }
 
 // ---- Main loop ----
 const viewProj = new THREE.Matrix4();
-let last = performance.now(), slow = 0, frames = 0, orbit = 0.9, tick = 0, before = 0;
+let last = performance.now(), slow = 0, frames = 0, tick = 0, before = 0;
 game.step = (dt) => {
   const input = {
     throttle: (held('KeyW', 'ArrowUp') ? 1 : 0) - (held('KeyS', 'ArrowDown') ? 1 : 0),
@@ -326,8 +337,7 @@ game.step = (dt) => {
   game.traffic.update(dt, f);
   game.crowd.update(dt, f);
   for (const c of game.cars) if (c.mode === 'parked') c.group.visible = Math.hypot(c.x - f.x, c.z - f.z) < 500;
-  const [lx, lz] = toLocal(f.x, f.z);
-  game.indoors = Math.abs(lx) < 37 && Math.abs(lz) < 34;
+  game.indoors = game.city.indoors(f.x, f.z);
   game.effects.update(dt, car, !!car && game.roads.nearest(car.x, car.z, (r) => r.drive).gap < 0.5);
   game.audio.ambience(dt, { speed: car ? car.speed : 0, slip: car ? car.slip : 0, indoors: game.indoors, inCar: !!car });
   follow(dt);
@@ -343,24 +353,11 @@ function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.05), real = now - last;
   last = now;
   if (game.manual) return;
-  if (game.playing) { if (!game.paused) game.step(dt); }
-  else {
-    // Behind the login form, circle the mosque.
-    orbit += dt * 0.03;
-    const x = APEX.x + 40, z = APEX.z - 5, y = game.map.base;
-    camera.position.set(x + Math.sin(orbit) * 235, y + 62, z + Math.cos(orbit) * 235);
-    aim.set(x, y + 28, z);
-    camera.lookAt(aim);
-    camera.setViewOffset(innerWidth, innerHeight, innerWidth > 900 ? -innerWidth * 0.14 : 0, 0, innerWidth, innerHeight);
-    moveSun({ x: 40, y, z: 0 });
-    game.trees.update(camera.position); game.props.update(camera.position);
-    if (sun.shadow.camera.right < 100) setShadow(150);
-  }
-  if (game.playing && camera.view?.enabled) { camera.clearViewOffset(); setShadow(75); }
+  if (!game.paused) game.step(dt);
   game.sky.position.copy(camera.position);
   if (game.sky.material.uniforms.time) game.sky.material.uniforms.time.value = now / 1000;
   // At walking pace the shadows only need redrawing every other frame; at speed that would visibly judder.
-  renderer.shadowMap.autoUpdate = !game.playing || Math.abs(game.car?.speed || 0) > 6 || tick++ % 2 === 0;
+  renderer.shadowMap.autoUpdate = Math.abs(game.car?.speed || 0) > 6 || tick++ % 2 === 0;
   renderer.render(scene, camera);
   // Trade resolution for smoothness on slower machines, but only while it actually helps.
   if (real < 200) { slow += real; frames++; }
@@ -371,14 +368,3 @@ function frame(now) {
     else if (before !== Infinity) before = 0;
   }
 }
-function setShadow(r) { Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r }); sun.shadow.camera.updateProjectionMatrix(); }
-
-load().then(() => {
-  button.disabled = false; button.textContent = 'Enter the city';
-  last = performance.now();
-  requestAnimationFrame(frame);
-}).catch((err) => {
-  console.error(err);
-  button.textContent = 'Could not load';
-  $('#error').textContent = `The city failed to load (${err.message}). Reload to try again.`;
-});

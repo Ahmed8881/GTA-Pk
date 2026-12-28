@@ -1,7 +1,6 @@
 // The player on foot, and pedestrians.
 import * as THREE from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
-import { toWorld } from './mosque.js';
 
 const WALK = 1.4, RUN = 3.07; // metres per second the clips were captured at
 const ball = new THREE.Sphere(), at = new THREE.Vector3();
@@ -75,7 +74,7 @@ export class Player extends Person {
 export class Crowd {
   constructor(game, models, clips, count) {
     this.game = game;
-    this.edges = new Set(game.roads.edges.filter((e) => e.len > 40 && /residential|tertiary|living/.test(e.road.k)));
+    this.edges = new Set(game.roads.edges.filter((e) => e.len > 40 && /residential|tertiary|living/.test(e.road.k) && !e.road.h));
     this.people = [];
     for (let i = 0; i < count; i++) {
       const mosque = i < 7, from = models.filter((m) => !!m.userData.mosque === mosque), m = from[i % from.length], p = new Person(m, clips, m.userData.female ? 'fwalk' : 'walk');
@@ -88,7 +87,7 @@ export class Crowd {
     }
   }
 
-  spot() { return Math.random() < 0.55 ? toWorld(-26 + Math.random() * 50, -24 + Math.random() * 48) : toWorld(84 + Math.random() * 100, -10 + Math.random() * 20); }
+  spot() { return this.game.city.stroll(); }
 
   spawn(p, focus, near) {
     const { phys, roads } = this.game;

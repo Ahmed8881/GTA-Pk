@@ -32,9 +32,9 @@ export class Car {
     for (const w of this.wheels) Object.assign(w, { spin: 0, rate: 0, drop: 0, blur: 0, rest: w.pivot.position.y });
   }
 
-  place(x, z, heading, phys) {
+  place(x, z, heading, phys, y) {
     Object.assign(this, { x, z, heading, vx: 0, vz: 0, vy: 0 });
-    this.y = phys.floor(x, z, 1e4 > this.y ? phys.terrain(x, z) : this.y);
+    this.y = phys.floor(x, z, y ?? phys.terrain(x, z));
     if (this.bike && this.mode === 'parked') this.stand();
     if (this.tail) { this.tail.angle = 0; this.was = heading; }
     this.settle(phys, 1);
@@ -147,7 +147,7 @@ export class Car {
       const s = Math.sin(this.heading), c = Math.cos(this.heading), p = { x: this.x + s * o, z: this.z + c * o };
       for (const push of [game.phys.collide(p, this.half, this.y, 1.5), game.trees.collide(p, this.half)]) if (push) this.bounce(push, o, game);
       for (const other of game.bodies) {
-        if (other === this || other.owner === this || !other.group.visible || Math.hypot(other.x - this.x, other.z - this.z) > (other.len + this.len) / 2) continue;
+        if (other === this || other.owner === this || !other.group.visible || Math.abs(other.y - this.y) > 2.5 || Math.hypot(other.x - this.x, other.z - this.z) > (other.len + this.len) / 2) continue;
         for (const q of other.circles) {
           const dx = p.x - other.x - Math.sin(other.heading) * q, dz = p.z - other.z - Math.cos(other.heading) * q, d = Math.hypot(dx, dz), min = this.half + other.half;
           if (d >= min || d < 1e-4) continue;
@@ -177,8 +177,7 @@ export class Traffic {
     Object.assign(this, { game, count, clock: 0 });
     this.edges = new Set(game.roads.edges.filter((e) => e.len > 25 && !/service|_link/.test(e.road.k)));
     this.wide = new Set([...this.edges].filter((e) => /primary|secondary/.test(e.road.k) && e.len > 40));
-    // What Islamabad's roads actually carry: mostly Mehrans, motorcycles, Corollas and Cultuses.
-    const mix = ['mehran', 'cd70', 'sedan', 'cg125', 'hatch', 'green', 'mehran', 'cd70black', 'van', 'sedan', 'cg125black', 'blue', 'mehran', 'cd70', 'hatch', 'suv', 'red', 'mehran', 'cg125'];
+    const mix = game.city.traffic;
     for (let i = 0; i < count; i++) {
       const car = makeVehicle(mix[i % mix.length], i * 5);
       if (car.bike) car.mount(game.riders[i % game.riders.length]);
@@ -205,7 +204,7 @@ export class Traffic {
       if (d < near || d > 380 || this.game.cars.some((c) => c !== car && c.group.visible && Math.hypot(c.x - p.x, c.z - p.z) < 14)) continue;
       car.edge = e; car.s = s; car.laneNo = (Math.random() * 3) | 0; car.v = e.speed * 0.6; car.wait = 0; car.nudge = null; car.off = this.lane(car);
       this.game.roads.at(e, s, car.off, p);
-      car.place(p.x, p.z, p.heading, this.game.phys);
+      car.place(p.x, p.z, p.heading, this.game.phys, p.y);
       car.group.visible = true;
       return;
     }
@@ -228,7 +227,7 @@ export class Traffic {
       let target = car.edge.speed;
       const s = Math.sin(car.heading), c = Math.cos(car.heading), look = 7 + car.v * 1.1;
       for (const o of this.game.obstacles()) {
-        if (o === car) continue;
+        if (o === car || Math.abs(o.y - car.y) > 3) continue;
         const dx = o.x - car.x, dz = o.z - car.z, ahead = dx * s + dz * c;
         if (ahead < 0 || ahead > look + 4 || Math.abs(dx * c - dz * s) > (o.half || 0.4) + car.half + 0.25) continue;
         // Two cars facing off at a junction would both wait for ever; the longer-stuck one goes.
@@ -265,7 +264,7 @@ export class Traffic {
       car.vx = Math.sin(car.heading) * car.v; car.vz = Math.cos(car.heading) * car.v;
       car.x += car.vx * dt + ox * pull; car.z += car.vz * dt + oz * pull;
       if (Math.hypot(p.x - car.x, p.z - car.z) > 12) { car.x = p.x; car.z = p.z; car.heading = p.heading; }
-      if (dist < 60) { car.settle(phys, dt); car.suspend(phys, dt); } else if (dist < 200) car.settle(phys, dt); else { car.y = phys.terrain(car.x, car.z) + 0.04; car.pitch = car.roll = 0; }
+      if (dist < 60) { car.settle(phys, dt); car.suspend(phys, dt); } else if (dist < 200) car.settle(phys, dt); else { car.y = (p.y ?? phys.terrain(car.x, car.z)) + 0.04; car.pitch = car.roll = 0; }
       car.sync(dt);
     }
   }

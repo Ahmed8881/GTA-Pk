@@ -4,7 +4,6 @@ import { Shell, LAYER as L } from './facades.js';
 import { Props } from './props.js';
 import { signSheet } from './signs.js';
 import { kit } from './kit.js';
-import { landmarks } from './landmarks.js';
 import { inside } from './physics.js';
 import { rng } from './textures.js';
 
@@ -13,9 +12,9 @@ const WALLS = [[1, 0.98, 0.93], [1, 0.95, 0.84], [0.98, 0.9, 0.74], [0.9, 0.8, 0
 const PLAZA = [[1, 0.98, 0.93], [0.9, 0.88, 0.84], [0.98, 0.9, 0.78], [0.82, 0.8, 0.76], [0.92, 0.84, 0.76], [0.88, 0.92, 0.94]];
 const GATES = [0x26282b, 0x5a3b24, 0xe8e4da, 0x1f4d38, 0x6b1d1d, 0x27406b, 0x8d8f91];
 const hex = (t) => new THREE.Color().setRGB(...t.map((v) => Math.min(v * 0.8, 1)), THREE.SRGBColorSpace).getHex();
-const STYLE = { a: ['flats'], o: ['fins', 'arches', 'ribbon', 'fins'], s: ['school'], m: ['arches'] };
+const STYLE = { a: ['flats'], o: ['fins', 'arches', 'ribbon', 'fins'], s: ['school'], m: ['arches'], w: ['brick', 'plaster', 'brick', 'plaza'], r: ['plaster', 'plaster', 'brick', 'stone'] };
 
-export function buildCity(scene, map, phys, roads) {
+export function buildCity(scene, map, phys, roads, landmarks) {
   const props = new Props(scene), signs = signSheet(map, roads), shell = new Shell(), r = rng(9), drive = (q) => q.drive;
   kit(props, signs);
   const ctx = { map, phys, roads, props, signs, shell, r, drive };
@@ -23,10 +22,10 @@ export function buildCity(scene, map, phys, roads) {
   // Give each real shop to the nearest market building.
   const named = new Map();
   for (const [k, name, x, z] of map.pois) if (k === 'shop' && signs.shops.has(name)) { const c = `${Math.floor(x / 60)}|${Math.floor(z / 60)}`; named.has(c) ? named.get(c).push([x, z, signs.shops.get(name)]) : named.set(c, [[x, z, signs.shops.get(name)]]); }
-  const list = map.buildings.map((b, i) => footprint(b, map.kinds[i], phys));
+  const list = map.buildings.map((b, i) => footprint(b, map.kinds[i] === 'z' ? 'c' : map.kinds[i], phys));
   // Every building goes in before any detail, so that walls and porches can keep clear of the neighbours.
   for (const b of list) phys.addSolid(b.p, b.base - 0.5, b.y1);
-  for (const b of list) { shape(ctx, b); if (b.kind === 'h') house(ctx, b); else if (b.kind === 'c') market(ctx, b, named); else public_(ctx, b); }
+  for (const b of list) { shape(ctx, b); if (b.kind === 'h') house(ctx, b); else if (/[wr]/.test(b.kind)) row(ctx, b); else if (b.kind === 'c') market(ctx, b, named); else public_(ctx, b); }
   streets(ctx);
   places(ctx);
   scene.add(shell.finish());
@@ -52,7 +51,7 @@ function footprint(b, kind, phys) {
 function shape({ shell, r }, b) {
   const C = shell.at(b.cx, b.cz), tall = b.floors > 5, { kind } = b;
   const style = kind === 'h' ? (r() < 0.42 ? 'plaster' : r() < 0.45 ? 'stone' : r() < 0.5 ? 'modern' : r() < 0.4 ? 'brick' : 'plaster') : kind === 'c' ? pick(r, tall ? ['glass', 'ribbon', 'panel', 'glass', 'fins'] : ['plaza', 'plaza', 'plaza', 'ribbon', 'panel']) : pick(r, STYLE[kind]);
-  b.tint = style === 'brick' ? [1, 1, 1] : pick(r, kind === 'h' || kind === 'a' ? WALLS : PLAZA);
+  b.tint = style === 'brick' ? [1, 1, 1] : pick(r, /[hawr]/.test(kind) ? WALLS : PLAZA);
   const y0 = b.base - 0.5, shops = kind === 'c' ? b.top + Math.min(3.6, b.y1 - b.top) : 0, front = pick(r, ['shutters', 'showroom', 'veranda']);
   const curved = b.edges.reduce((s, e) => s + e.len, 0) / b.n < 4.5 && b.n > 9;
   let run = 0;
@@ -112,6 +111,10 @@ function house({ phys, roads, props, r, drive }, b) {
     if (free([gx, gz])) { props.add('gate', gx, phys.terrain(gx, gz), gz, front.heading, undefined, pick(r, GATES)); wall(a0, d1, gateAt - 2.25, d1); wall(gateAt + 2.25, d1, a1, d1); }
   }
   wall(a0, d0, a0, d1); wall(a1, d0, a1, d1); wall(a0, d0, a1, d0);
+}
+
+function row({ props, r }, b) {
+  if (r() < 0.6) props.add('tank', b.cx, b.y1 - 0.75, b.cz, b.edges[0].heading, undefined, pick(r, [0x2d5f94, 0x20242a, 0xd9d9d2]));
 }
 
 function market({ phys, roads, props, signs, r, drive }, b, named) {

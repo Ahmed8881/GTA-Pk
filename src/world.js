@@ -5,14 +5,15 @@ import { inside } from './physics.js';
 import * as tex from './textures.js';
 import { surface, kerbs, photo } from './ground.js';
 import { buildCity } from './city.js';
+import { flyovers } from './flyover.js';
 
 const SPLAT = 3072;
 
-export function buildWorld(scene, map, phys, roads) {
-  const props = buildCity(scene, map, phys, roads), splat = paintGround(map, phys, roads);
+export function buildWorld(scene, map, phys, roads, city) {
+  const props = buildCity(scene, map, phys, roads, city.landmarks), splat = paintGround(map, phys, roads);
   scene.add(terrain(map, phys, splat));
   scene.add(roadMeshes(roads, phys), kerbs(roads, phys));
-  const trees = new Trees(map, phys, roads);
+  const trees = new Trees(map, phys, roads, city.lawn);
   scene.add(trees.group);
   return { trees, splat, props };
 }
@@ -91,6 +92,7 @@ function roadMeshes(roads, phys) {
   const part = (kind, [x, z]) => { const c = (kind.parts ||= new Map()), k = `${Math.floor(x / 1000)}|${Math.floor(z / 1000)}`; return c.get(k) || c.set(k, { lift: kind.lift, coarse: !!kind.photo, pos: [], uv: [], idx: [] }).get(k); };
   const kindOf = (r) => /^(path|track)$/.test(r.k) ? 'dirt' : !r.drive && r.k !== 'busway' ? 'pave' : r.k === 'busway' ? 'plain' : /^(primary|trunk)$/.test(r.k) ? 'main' : /^(secondary|tertiary)$/.test(r.k) ? 'two' : 'plain';
   for (const r of roads.list) {
+    if (r.ys) continue;
     const K = part(kinds[kindOf(r)], r.pts[r.pts.length >> 1]), hw = r.w / 2, pts = [];
     for (let i = 0; i + 1 < r.pts.length; i++) {
       const [a, b] = [r.pts[i], r.pts[i + 1]], len = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(len / (r.drive ? 9 : 14)));
@@ -129,18 +131,20 @@ function roadMeshes(roads, phys) {
     surface(mat, ...(K.photo || ['asphalt', 2.6]));
     for (const c of K.parts?.values() || []) { const m = new THREE.Mesh(geometry(c.pos, c.uv, c.idx), mat); m.receiveShadow = true; group.add(m); }
   }
+  const deck = surface(new THREE.MeshLambertMaterial({ map: kinds.two.t }), 'asphalt', 2.6);
+  group.add(flyovers(roads, phys, deck));
   return group;
 }
 
 // Near trees are leaf-card meshes; the rest are single billboards, so tens of thousands of trees stay cheap.
 class Trees {
-  constructor(map, phys, roads) {
+  constructor(map, phys, roads, lawn) {
     this.group = new THREE.Group();
     this.R = 110;
     this.center = { value: new THREE.Vector3(1e9, 0, 0) };
     this.cells = new Map();
     this.kinds = ['broad', 'pine'].map((k) => this.makeKind(k));
-    this.place(map, phys, roads);
+    this.place(map, phys, roads, lawn);
   }
 
   makeKind(kind) {
@@ -167,7 +171,7 @@ class Trees {
     return { leaf, trunk, cap, height: pine ? 10 : 8.6, width: pine ? 5.4 : 6.6, list: [] };
   }
 
-  place(map, phys, roads) {
+  place(map, phys, roads, [lx, lz, lr]) {
     const r = tex.rng(77), half = map.half - 30, sites = [];
     const areas = map.areas.map((a) => {
       const p = a.p.map((v) => v / 10), xs = p.filter((_, i) => i % 2 === 0), zs = p.filter((_, i) => i % 2);
@@ -178,7 +182,7 @@ class Trees {
     // Margalla forest and mapped woodland: a jittered grid.
     for (let gz = map.cz - half; gz < map.cz + half; gz += 15.5) for (let gx = map.cx - half; gx < map.cx + half; gx += 15.5) {
       const x = gx + r() * 14, z = gz + r() * 14, area = areas.find((a) => x > a.ax && x < a.bx && z > a.az && z < a.bz && inside(a.p, x, z)), s = slopeAt(phys, x, z);
-      if (Math.hypot(x - 75, z + 25) < 190 && !(area?.k === 'wood' && r() < 0.3)) continue;
+      if (Math.hypot(x - lx - 15, z - lz + 25) < lr && !(area?.k === 'wood' && r() < 0.3)) continue;
       const chance = area?.k === 'wood' ? 0.85 : area?.k === 'park' ? 0.2 : area ? 0 : s > 0.07 ? 0.8 : z < -120 ? 0.55 : 0.06;
       if (r() < chance && free(x, z, 1.5)) add(x, z, (s > 0.07 ? 1 : 0.75) + r() * 0.65, s > 0.2 && r() < 0.45);
     }
@@ -192,8 +196,8 @@ class Trees {
         if (r() < 0.75 && free(o.x, o.z, main ? 3 : 1.4)) add(o.x, o.z, (main ? 0.95 : 0.65) + r() * 0.35, false);
       }
     }
-    // Lawns around the mosque.
-    for (let i = 0; i < 260; i++) { const a = r() * 6.283, d = 125 + r() * 90, x = 60 + Math.cos(a) * d * 1.2, z = Math.sin(a) * d; if (free(x, z, 2)) add(x, z, 0.55 + r() * 0.4, r() < 0.15); }
+    // Lawns around the main monument.
+    for (let i = 0; i < 260; i++) { const a = r() * 6.283, d = 125 + r() * 90, x = lx + Math.cos(a) * d * 1.2, z = lz + Math.sin(a) * d; if (free(x, z, 2)) add(x, z, 0.55 + r() * 0.4, r() < 0.15); }
 
     for (const t of sites) {
       const k = `${Math.floor(t[0] / 60)}|${Math.floor(t[2] / 60)}`;
