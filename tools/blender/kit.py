@@ -188,7 +188,12 @@ class Model:
         return y + h * 1.18 + r * 2
 
     # ---- out ----
-    def finish(self, out, ao=24, distance=6, ground=None, smooth=35, bevel=0):
+    def finish(self, out, **how):
+        export([self.build(**how)], out, self.name)
+        with open(os.path.join(out, self.name + '.json'), 'w') as f:
+            json.dump(dict(solids=self.solids, ramps=self.ramps), f, separators=(',', ':'))
+
+    def build(self, ao=24, distance=6, ground=None, smooth=35, bevel=0, paint=None, keep=()):
         me = bpy.data.meshes.new(self.name)
         me.from_pydata([(x, -z, y) for x, y, z in self.v], [], self.f)
         for n in self.mats:
@@ -217,13 +222,28 @@ class Model:
         me.set_sharp_from_angle(angle=math.radians(smooth))
         if ao:
             self.bake(ob, me, ao, distance, ground)
-        os.makedirs(out, exist_ok=True)
-        bpy.ops.object.select_all(action='DESELECT'); ob.select_set(True)
-        bpy.ops.export_scene.gltf(filepath=os.path.join(out, self.name + '.glb'), use_selection=True, export_format='GLB', export_yup=True, export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_active_vertex_color_when_no_material=True)
-        with open(os.path.join(out, self.name + '.json'), 'w') as f:
-            json.dump(dict(solids=self.solids, ramps=self.ramps), f, separators=(',', ':'))
+        ob.hide_render = True     # or it would shade the next one
+        if paint:
+            self.colour(me, paint, keep)
         print('MODEL', self.name, len(me.polygons), 'triangles', len(me.vertices), 'vertices', len(self.solids), 'solids')
-        bpy.data.objects.remove(ob)
+        return ob
+
+    def colour(self, me, paint, keep):
+        """Moves plain colours into the vertices, so that all those parts share one material."""
+        lin = lambda h: [((v / 255 + .055) / 1.055) ** 2.4 if v > 10 else v / 3294 for v in (int(h[i:i + 2], 16) for i in (1, 3, 5))]
+        tone = [lin(paint[n]) if n in paint else [1, 1, 1] for n in self.mats]
+        slot = [keep.index(n) if n in keep else len(keep) for n in self.mats]
+        col = me.color_attributes[0].data
+        for p in me.polygons:
+            t = tone[p.material_index]
+            for i in p.loop_indices:
+                c = col[i].color
+                col[i].color = (*((.42 + .58 * c[k]) * t[k] for k in range(3)), 1)     # soft shade: corners never go black
+        slots = [slot[p.material_index] for p in me.polygons]
+        me.materials.clear()
+        for n in (*keep, 'detail'):
+            me.materials.append(bpy.data.materials.get(n) or bpy.data.materials.new(n))
+        me.polygons.foreach_set('material_index', slots)
 
     def bake(self, ob, me, samples, distance, ground):
         """Ambient occlusion into vertex colours: soft contact shadows that cost nothing in the game."""
@@ -245,3 +265,13 @@ class Model:
         bpy.ops.object.bake(type='AO')
         if plane:
             bpy.data.objects.remove(plane)
+
+
+def export(objects, out, name):
+    os.makedirs(out, exist_ok=True)
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in objects:
+        o.select_set(True)
+    bpy.ops.export_scene.gltf(filepath=os.path.join(out, name + '.glb'), use_selection=True, export_format='GLB', export_yup=True, export_vertex_color='ACTIVE', export_all_vertex_colors=False, export_active_vertex_color_when_no_material=True)
+    for o in objects:
+        bpy.data.objects.remove(o)
