@@ -1,6 +1,9 @@
-# GTA-Pk: Islamabad
+# GTA-Pk: Lahore and Islamabad
 
-An open-world Islamabad that runs in the browser. You start inside Faisal Mosque and can walk, run or drive across an 8.4 km square of the real city: sectors E-7 to E-9, F-5 to F-8 and G-6 to G-9, Blue Area, Centaurus, D-Chowk, the Pakistan Monument and the Margalla Hills. No missions, just the city.
+Two Pakistani cities to walk, run and drive through in the browser. You pick one after logging in, and only that one is loaded. No missions, just the city.
+
+- **Lahore:** 3.4 km square around Azadi Chowk. You start in front of Minar-e-Pakistan. Badshahi Mosque, Hazuri Bagh, the Samadhi of Ranjit Singh, Iqbal's tomb and the front of Lahore Fort are models built to their mapped outlines. About 700 houses, cloth shops and restaurants are open: walk in, climb the stairs, step out on the roof.
+- **Islamabad:** 8.4 km square from Faisal Mosque, where you start, to the Pakistan Monument: sectors E-7 to E-9, F-5 to F-8 and G-6 to G-9, Blue Area, Centaurus, D-Chowk and the Margalla Hills.
 
 ## Run it
 
@@ -23,8 +26,9 @@ The game opens in your browser. Log in to start.
 | Space | Jump, handbrake |
 | E | Get in or out of any car |
 | V | First-person view on or off |
+| T | Afternoon, sunset, night |
 | H | Horn |
-| R | Back to the mosque |
+| R | Back to the start |
 | K | Hide the key list |
 | Esc | Pause |
 
@@ -34,10 +38,13 @@ The game opens in your browser. Log in to start.
 - **Faisal Mosque:** `src/mosque.js`, placed from its mapped 3D outline with 90 m minarets.
 - **Other landmarks:** `src/landmarks.js` has Centaurus, the Pakistan Monument, Saudi Pak Tower and Parliament House.
 - **The city:** `src/city.js` dresses the map with walls, gates, shops, power lines, signs, bus stops and petrol stations. `src/props.js` draws only what is near you, and `src/facades.js` keeps all building styles in one texture.
-- **Everything else:** plain [Three.js](https://threejs.org). Textures, trees and everyday cars are generated in code, which keeps the download to a few megabytes.
+- **Blender models:** `tools/blender` holds Python scripts for the Lahore monuments, house fronts, furnished houses and all everyday vehicles. `node tools/blender/build.mjs [name]` rebuilds them (set `BLENDER` to the program's path).
+- **Open houses:** `src/rooms.js` swaps matching buildings for ones with rooms.
+- **Time of day:** `src/daylight.js`.
+- **Everything else:** plain [Three.js](https://threejs.org), with textures and trees drawn in code.
 - **Tests:** `npm test`
 
-What is real and what is guessed: streets, building outlines and hills are real data. Most building heights are estimated, facades are generic, and about 5,200 of the 15,000 buildings are generated because nobody has mapped them yet. Shop names come from the map where it has them, but not always on the exact building. Landmark shapes are approximations.
+What is real and what is guessed: streets, building outlines and hills are real data. Most building heights are estimated, facades are generic, and many buildings are generated because nobody has mapped them yet (about 5,200 of 15,000 in Islamabad, and most of the small houses in Lahore). Shop names come from the map where it has them, but not always on the exact building. Landmark shapes are approximations.
 
 The login is a start screen for one player, not security. Its check runs in the browser.
 

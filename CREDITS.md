@@ -1,10 +1,11 @@
 # Credits
 
-- **Map data** (`public/data/map.json`): © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the [Open Database License](https://opendatacommons.org/licenses/odbl/).
+- **Map data** (`public/data/map.json`, `lahore.json`): © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), available under the [Open Database License](https://opendatacommons.org/licenses/odbl/).
 - **Elevation** (`public/data/height.bin`): [Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/), including SRTM data courtesy of the U.S. Geological Survey.
 - **People** (`player.glb`, `ped1.glb`, `ped2.glb`, `ped3.glb`, `ped4.glb`): [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox), MIT License, Copyright (c) 2020 Microsoft. Converted to GLB and compressed.
 - **Sports car** (`sports.glb`): [Car Concept](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept) by Eric Chadwick, Darmstadt Graphics Group GmbH, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Simplified, with some parts and textures removed.
 - **Ground photos** (`public/textures`): [Poly Haven](https://polyhaven.com), CC0. Resized.
+- **Lahore monuments, house fronts, rooms and everyday vehicles** (`public/models/lahore`, `cars.glb`): made for this game with [Blender](https://www.blender.org) scripts in `tools/blender`. Photos on Wikimedia Commons were looked at for shapes; none is included.
 - **Engine**: [Three.js](https://threejs.org), MIT License.
 
 ## MIT License (Microsoft Rocketbox)
