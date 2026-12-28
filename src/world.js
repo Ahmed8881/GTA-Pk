@@ -204,6 +204,7 @@ class Trees {
       this.cells.has(k) ? this.cells.get(k).push(t) : this.cells.set(k, [t]);
     }
     this.count = sites.length;
+    this.dim = { value: 1 };
     this.pending = sites;
   }
 
@@ -221,7 +222,7 @@ class Trees {
       renderer.setRenderTarget(rt); renderer.setClearColor(0x2c3a1c, 0); renderer.clear(); renderer.render(scene, cam); renderer.setRenderTarget(null);
       const far = new THREE.ShaderMaterial({
         fog: true,
-        uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { map: { value: null }, R: { value: this.R } }]),
+        uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { map: { value: null }, R: { value: this.R }, dim: { value: 1 } }]),
         vertexShader: `attribute vec4 tree; attribute float tint; uniform vec3 center; uniform float R; varying vec2 vUv; varying float vTint;
           #include <fog_pars_vertex>
           void main() {
@@ -233,18 +234,18 @@ class Trees {
             gl_Position = projectionMatrix * mvPosition;
             #include <fog_vertex>
           }`,
-        fragmentShader: `uniform sampler2D map; varying vec2 vUv; varying float vTint;
+        fragmentShader: `uniform sampler2D map; uniform float dim; varying vec2 vUv; varying float vTint;
           #include <fog_pars_fragment>
           void main() {
             vec4 c = texture2D(map, vUv);
             if (c.a < 0.35) discard;
-            gl_FragColor = vec4(c.rgb / c.a * vTint, 1.0);
+            gl_FragColor = vec4(c.rgb / c.a * vTint * dim, 1.0);
             #include <tonemapping_fragment>
             #include <colorspace_fragment>
             #include <fog_fragment>
           }`,
       });
-      far.uniforms.center = this.center;
+      far.uniforms.center = this.center; far.uniforms.dim = this.dim;
       far.uniforms.map.value = rt.texture;
       return far;
     });

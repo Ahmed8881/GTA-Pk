@@ -7,6 +7,7 @@ import { kit } from './kit.js';
 import { inside } from './physics.js';
 import { frontage, loadFronts } from './fronts.js';
 import { hollow } from './rooms.js';
+import { lampGlow } from './daylight.js';
 import { rng } from './textures.js';
 
 const pick = (r, a) => a[(r() * a.length) | 0];
@@ -19,6 +20,7 @@ const STYLE = { a: ['flats'], o: ['fins', 'arches', 'ribbon', 'fins'], s: ['scho
 export function buildCity(scene, map, phys, roads, landmarks, fronts) {
   const props = new Props(scene), signs = signSheet(map, roads, !!fronts), shell = new Shell(), r = rng(9), drive = (q) => q.drive;
   kit(props, signs);
+  lampGlow(props);
   if (fronts) loadFronts(props, fronts.walls, fronts.rooms);
   const ctx = { map, phys, roads, props, signs, shell, r, drive };
   landmarks(ctx, scene);
@@ -198,6 +200,7 @@ function streets({ phys, roads, props, signs, r, drive }) {
         // Between two carriageways one pole carries both lamps.
         const ox = p.x + Math.cos(p.heading) * 5, oz = p.z - Math.sin(p.heading) * 5, twin = roads.nearest(ox, oz, drive).gap < 1.5;
         props.add(twin ? 'lamp2' : 'lamp', p.x, y, p.z, p.heading, undefined, 0x9da3a6);
+        props.add(twin ? 'lamp2glow' : 'lampglow', p.x, y, p.z, p.heading);
         post(phys, p.x, p.z, 0.13, y, 9);
       }
       const cell = signs.streets.get(road.n);

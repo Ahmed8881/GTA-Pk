@@ -1,5 +1,6 @@
 // One sheet of painted boards: real shop and road names from the map, plus the usual Pakistani trades and hoardings.
 import * as THREE from 'three';
+import { NIGHT } from './daylight.js';
 import { rng } from './textures.js';
 
 const COLS = 8, ROWS = 32, W = 256, H = 64;
@@ -40,7 +41,8 @@ export function signSheet(map, roads, lahore) {
   mat.onBeforeCompile = (s) => {
     // The instance colour carries the cell of the sheet, not a tint.
     s.vertexShader = s.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>\nvMapUv = vec2(instanceColor.x + uv.x / ${COLS}.0, 1.0 - instanceColor.y - (1.0 - uv.y) / ${ROWS}.0);`);
-    s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', '');
+    s.uniforms.uNight = NIGHT;
+    s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', '').replace('#include <common>', '#include <common>\nuniform float uNight;').replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += diffuseColor.rgb * uNight * 0.75;');
   };
   return { mat, ads, trades, eat, cloth, plain, shops, streets, landmarks };
 }

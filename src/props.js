@@ -36,6 +36,8 @@ export class Props {
     }
   }
 
+  show(name, on) { for (const [k, v] of Object.entries(this.kinds)) if (name.test(k)) v.mesh.visible = on; }
+
   // `ahead` kinds are heavy: only those in front of the camera are drawn, so turning round refills them too.
   update(p, yaw = 0) {
     const moved = Math.hypot(p.x - this.at.x, p.z - this.at.z) >= MOVE, turned = Math.cos(yaw - this.yaw) < TURN;

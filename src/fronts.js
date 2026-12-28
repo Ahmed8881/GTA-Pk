@@ -1,6 +1,7 @@
 // Real house fronts: storeys modelled in Blender (tools/blender/fronts.py), stacked on every building near the player.
 import * as THREE from 'three';
 import { photo } from './ground.js';
+import { NIGHT } from './daylight.js';
 import { loadRooms, open, ROOM } from './rooms.js';
 
 const W = 5, H = 3.2, DEPTH = 0.3, REACH = 72;
@@ -37,17 +38,24 @@ function wallMaterial() {
 }
 
 export function loadFronts(props, gltf, rooms) {
-  const wall = wallMaterial(), detail = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 });
-  // Wood, iron and goods keep their own colours; only the wall takes the tint of the house.
-  detail.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <color_vertex>', 'vColor = vec4(color.rgb, 1.0);').replace('#include <common>', '#include <common>\nvarying vec3 vAt, vUp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position; vUp = normal;');
-    s.uniforms.uPlaster = { value: photo('plaster') };
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt, vUp; uniform sampler2D uPlaster;').replace('#include <map_fragment>', 'vec2 g = abs(vUp.y) > 0.7 ? vAt.xz * 0.4 : vec2(vAt.x + vAt.z, vAt.y) * vec2(0.9, 0.35); diffuseColor.rgb *= mix(vec3(1.0), texture2D(uPlaster, g).rgb / textureLod(uPlaster, g, 10.0).rgb, 0.8);'); };
+  const wall = wallMaterial(), detail = detailMaterial(NIGHT), closed = detailMaterial({ value: 0 });
   for (const node of gltf.scene.children) {
-    const parts = [];
-    node.traverse((o) => { if (o.isMesh) parts.push([o.geometry, o.material.name === 'front' ? wall : detail]); });
+    const parts = [], own = /g_(shutter|door|gate|house)|u_(jharoka|shutters)/.test(node.name) ? closed : detail;
+    node.traverse((o) => { if (o.isMesh) parts.push([o.geometry, o.material.name === 'front' ? wall : own]); });
     props.kind(node.name, parts.map((p) => p[0]), parts.map((p) => p[1]), { reach: REACH, cap: 200, shadow: false, ahead: true });
   }
   loadRooms(props, rooms, wall, detail);
+}
+
+// `night` lights what lies behind the wall line; closed shutters and doors stay dark.
+function detailMaterial(night) {
+  const detail = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 });
+  // Wood, iron and goods keep their own colours; only the wall takes the tint of the house.
+  detail.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <color_vertex>', 'vColor = vec4(color.rgb, 1.0);').replace('#include <common>', '#include <common>\nvarying vec3 vAt, vUp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position; vUp = normal;');
+    s.uniforms.uPlaster = { value: photo('plaster') }; s.uniforms.uNight = night;
+    s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vec3(1.5, 1.05, 0.6) * uNight * smoothstep(0.24, 0.1, vAt.z);').replace('#include <common>', '#include <common>\nuniform float uNight;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt, vUp; uniform sampler2D uPlaster;').replace('#include <map_fragment>', 'vec2 g = abs(vUp.y) > 0.7 ? vAt.xz * 0.4 : vec2(vAt.x + vAt.z, vAt.y) * vec2(0.9, 0.35); diffuseColor.rgb *= mix(vec3(1.0), texture2D(uPlaster, g).rgb / textureLod(uPlaster, g, 10.0).rgb, 0.8);'); };
+  return detail;
 }
 
 export function frontage(ctx, b) {

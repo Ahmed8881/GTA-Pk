@@ -17,6 +17,7 @@ import { Audio } from './audio.js';
 import { loadPhotos, Grass } from './ground.js';
 import { Effects } from './effects.js';
 import { check } from './login.js';
+import { Daylight } from './daylight.js';
 
 const $ = (s) => document.querySelector(s);
 const canvas = $('#view'), hint = $('#hint');
@@ -97,7 +98,8 @@ async function load(city) {
   Object.assign(game, { trees, props });
   game.grass = new Grass(scene, map, phys, roads);
   // The sky barely lights the world, or shadows wash out, but shiny things still need a bright reflection of it.
-  const shiny = (root, k) => root.traverse((o) => { if (o.material?.isMeshStandardMaterial) { o.material.envMap = scene.environment; o.material.envMapIntensity = k; } });
+  const shiny = (root, k) => root.traverse((o) => { if (o.material?.isMeshStandardMaterial) { o.material.envMap = scene.environment; game.daylight.shiny(o.material, k); } });
+  game.daylight = new Daylight(game, sun, ambient, sunDir);
   shiny(game.mosque.root, 0.3);
   game.addCar = (car) => { game.cars.push(car); game.bodies.push(car); if (car.rear) game.bodies.push(car.rear); scene.add(car.group); shiny(car.group, 0.55); return car; };
 
@@ -329,6 +331,7 @@ game.step = (dt) => {
   };
   if (pressed.has('KeyE') || pressed.has('KeyF')) { const c = game.car ? null : nearestCar(); if (c) enterCar(c); else leaveCar(); }
   if (pressed.has('KeyR')) respawn();
+  if (pressed.has('KeyT')) game.daylight.set(game.daylight.at + 1);
   if (pressed.has('KeyV')) game.view.first = !game.view.first;
   if (pressed.has('KeyK')) $('#keys').hidden = !$('#keys').hidden;
   pressed.clear();
@@ -357,6 +360,7 @@ game.step = (dt) => {
   camera.getWorldDirection(ahead);
   game.props.update(aim, Math.atan2(ahead.x, ahead.z));
   game.grass.update(dt, aim);
+  game.daylight.update(camera);
 };
 
 function frame(now) {

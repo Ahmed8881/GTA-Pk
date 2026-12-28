@@ -1,6 +1,7 @@
 // Materials for the Blender models. Photos and drawn patterns are laid on by position in metres, so the models carry no texture coordinates.
 import * as THREE from 'three';
 import { photo } from './ground.js';
+import { NIGHT } from './daylight.js';
 import { rng } from './textures.js';
 
 const draw = (w, h, f) => {
@@ -98,6 +99,7 @@ export function stone(name) {
   const m = made[name] = new THREE.MeshStandardMaterial({ name, color, roughness, metalness, vertexColors: true });
   if (!tex) return m;
   const lit = LIT[name] || 0;
+  m.userData.flood = true;
   const map = drawn ? PATTERNS[tex.slice(1)]() : photo(tex), bumpMap = bump && photo(tex + '_n'), tall = drawn ? map.image.height / map.image.width : 1;
   m.onBeforeCompile = (s) => {
     s.uniforms.uStone = { value: map }; s.uniforms.uCarve = { value: bumpMap || null };
@@ -113,6 +115,9 @@ export function stone(name) {
         vec3 stain = texture2D(uStone, sUv.yx * 0.13 + 0.37).rgb / textureLod(uStone, sUv, 10.0).rgb;
         diffuseColor.rgb *= mix(vec3(1.0), stain, ${tex === 'plaster' ? 0.35 : 0.6});`}`);
     s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', '');
+    // Floodlights after dark: strongest near the ground, and none on paving.
+    s.uniforms.uNight = NIGHT;
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uNight;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * vec3(0.95, 0.72, 0.46) * uNight * (vOut.y > 0.8 ? 0.12 : 0.35 + 0.5 * exp(-max(vAt.y, 0.0) * 0.06));');
     if (lit) s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `totalEmissiveRadiance += diffuseColor.rgb * vec3(${lit}, ${(lit * 0.86).toFixed(3)}, ${(lit * 0.66).toFixed(3)});`);
     if (bumpMap) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_maps>', `vec2 cN = (texture2D(uCarve, sUv).xy * 2.0 - 1.0) * ${bump.toFixed(2)};
         normal = normalize(normal + normalMatrix * (tU * cN.x + tV * cN.y));`);

@@ -1,5 +1,6 @@
 // Every facade style lives in one texture array, so a whole block of mixed buildings is a single draw call.
 import * as THREE from 'three';
+import { NIGHT } from './daylight.js';
 import { rng } from './textures.js';
 
 const S = 256;
@@ -74,10 +75,10 @@ export function facadeMaterial() {
   Object.assign(t, { colorSpace: THREE.SRGBColorSpace, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, anisotropy: 8, needsUpdate: true });
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
   mat.onBeforeCompile = (s) => {
-    s.uniforms.uFacade = { value: t };
+    s.uniforms.uFacade = { value: t }; s.uniforms.uNight = NIGHT;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 face; varying vec3 vFace; varying vec3 vAt; varying vec3 vOut;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFace = face; vAt = (modelMatrix * vec4(position, 1.0)).xyz; vOut = normal;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform mediump sampler2DArray uFacade; varying vec3 vFace; varying vec3 vAt; varying vec3 vOut;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform mediump sampler2DArray uFacade; uniform float uNight; varying vec3 vFace; varying vec3 vAt; varying vec3 vOut;')
       .replace('#include <color_fragment>', `vec4 wall = texture(uFacade, vec3(vFace.xy, floor(vFace.z + 0.5)));
         // Paint tints the walls and leaves the glass alone.
         diffuseColor.rgb *= wall.rgb * mix(vColor.rgb, vec3(1.0), wall.a);`)
@@ -85,7 +86,11 @@ export function facadeMaterial() {
         float facing = 1.0 - abs(dot(ray, normalize(vOut)));
         vec3 sky = mix(vec3(1.15, 1.12, 1.02), vec3(0.34, 0.56, 0.95), smoothstep(0.0, 0.55, up.y));
         sky = mix(vec3(0.16, 0.17, 0.13), sky, smoothstep(-0.06, 0.05, up.y));
+        sky *= 1.0 - 0.95 * uNight;
         outgoingLight = mix(outgoingLight, sky, wall.a * (0.16 + 0.6 * facing * facing * facing));
+        // Some rooms have their lamps on; white tubes and yellow bulbs.
+        vec3 room = floor(vec3(vAt.x + vAt.z, vAt.y, vAt.x - vAt.z) / vec3(2.7, 3.3, 9.0)); float dice = fract(sin(dot(room, vec3(12.99, 78.23, 37.72))) * 43758.5);
+        outgoingLight += wall.a * uNight * step(0.62, dice) * mix(vec3(1.5, 0.9, 0.4), vec3(0.95, 1.05, 1.1), step(0.86, dice));
         #include <opaque_fragment>`);
   };
   return mat;
