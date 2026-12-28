@@ -84,7 +84,8 @@ async function load(city) {
   const [map, raw, sports, ...rest] = await Promise.all([get(city.map, 'json'), get(city.heights, 'arrayBuffer'), model('sports'), model('player'), model('ped1'), model('ped2'), model('ped3'), model('ped4'), loadPhotos(), model('cars').then(loadFleet)]);
   issuer(city.plate);
   const built = {};
-  const fronts = city.models && await model('lahore/fronts');
+  let fronts = null;
+  if (city.models) { const [walls, rooms, bodies] = await Promise.all([model('lahore/fronts'), model('lahore/rooms'), get('models/lahore/rooms.json', 'json')]); fronts = { walls, rooms, bodies }; }
   await Promise.all((city.models || []).map(async (n) => { const [gltf, body] = await Promise.all([model(`lahore/${n}`), get(`models/lahore/${n}.json`, 'json')]); built[n] = { gltf, body }; }));
   const phys = new Physics(map, Float32Array.from(new Uint16Array(raw), (v) => v / 50)), roads = new Roads(map.roads);
   Object.assign(game, { map, phys, roads });

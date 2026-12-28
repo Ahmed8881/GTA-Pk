@@ -1,6 +1,7 @@
 // Real house fronts: storeys modelled in Blender (tools/blender/fronts.py), stacked on every building near the player.
 import * as THREE from 'three';
 import { photo } from './ground.js';
+import { loadRooms, open, ROOM } from './rooms.js';
 
 const W = 5, H = 3.2, DEPTH = 0.3, REACH = 72;
 const pick = (r, a) => a[(r() * a.length) | 0];
@@ -35,34 +36,40 @@ function wallMaterial() {
   return m;
 }
 
-export function loadFronts(props, gltf) {
+export function loadFronts(props, gltf, rooms) {
   const wall = wallMaterial(), detail = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78 });
   // Wood, iron and goods keep their own colours; only the wall takes the tint of the house.
-  detail.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <color_vertex>', 'vColor = vec4(color.rgb, 1.0);').replace('#include <common>', '#include <common>\nvarying vec3 vAt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position;');
+  detail.onBeforeCompile = (s) => { s.vertexShader = s.vertexShader.replace('#include <color_vertex>', 'vColor = vec4(color.rgb, 1.0);').replace('#include <common>', '#include <common>\nvarying vec3 vAt, vUp;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = position; vUp = normal;');
     s.uniforms.uPlaster = { value: photo('plaster') };
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt; uniform sampler2D uPlaster;').replace('#include <map_fragment>', 'vec2 g = vec2(vAt.x + vAt.z, vAt.y) * vec2(0.9, 0.35); diffuseColor.rgb *= mix(vec3(1.0), texture2D(uPlaster, g).rgb / textureLod(uPlaster, g, 10.0).rgb, 0.8);'); };
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt, vUp; uniform sampler2D uPlaster;').replace('#include <map_fragment>', 'vec2 g = abs(vUp.y) > 0.7 ? vAt.xz * 0.4 : vec2(vAt.x + vAt.z, vAt.y) * vec2(0.9, 0.35); diffuseColor.rgb *= mix(vec3(1.0), texture2D(uPlaster, g).rgb / textureLod(uPlaster, g, 10.0).rgb, 0.8);'); };
   for (const node of gltf.scene.children) {
     const parts = [];
     node.traverse((o) => { if (o.isMesh) parts.push([o.geometry, o.material.name === 'front' ? wall : detail]); });
     props.kind(node.name, parts.map((p) => p[0]), parts.map((p) => p[1]), { reach: REACH, cap: 200, shadow: false, ahead: true });
   }
+  loadRooms(props, rooms, wall, detail);
 }
 
-export function frontage({ phys, props, signs, r, roads }, b) {
-  const food = b.cx > 155 && b.cx < 285 && b.cz > 566 && b.cz < 735, S = STREETS[food ? 'food' : b.kind === 'w' ? 'w' : b.kind === 'c' || b.kind === 'o' ? 'c' : 'r'];
+export function frontage(ctx, b) {
+  const { phys, props, signs, r, roads } = ctx, food = b.cx > 155 && b.cx < 285 && b.cz > 566 && b.cz < 735, S = STREETS[food ? 'food' : b.kind === 'w' ? 'w' : b.kind === 'c' || b.kind === 'o' ? 'c' : 'r'];
   const brick = r() < S.brick, tint = brick ? 0xff0000 : pick(r, food ? BRIGHT : COLOURS), style = pick(r, S.upper), top = pick(r, S.top), wood = pick(r, [0xffffff, 0xffffff, 0xe8d8c8, 0xd8e4e8]);
   b.plinth = true;
+  open(b, ctx, food);
+  if (b.open) props.add(b.open.name, b.open.edge.mx, b.top, b.open.edge.mz, b.open.edge.heading, [b.open.edge.len / ROOM[0], 1, b.open.deep / ROOM[1]], tint);
   b.tint = brick ? null : new THREE.Color(tint).toArray();
   for (const e of b.edges) {
-    if (e.len < 2.6) continue;
+    // The recessed windows would come through the walls of the furnished rooms.
+    if (e.len < 2.6 || (b.open && b.open.edge !== e)) continue;
     const ox = e.mx + e.nx * 1.3, oz = e.mz + e.nz * 1.3;
     if (phys.blocked(ox, oz, b.top + 1)) continue;
     const street = roads.nearest(e.mx + e.nx * 2, e.mz + e.nz * 2).gap < 5, n = Math.max(1, Math.round(e.len / W)), w = e.len / n, out = 0.01;
     for (let i = 0; i < n; i++) {
       const t = (i + 0.5) / n, x = e.ax + (e.bx - e.ax) * t + e.nx * out, z = e.az + (e.bz - e.az) * t + e.nz * out, k = [w / W, 1, 1];
+      // A neighbour may stand against part of this wall; nothing may stick out into it.
+      if ([-0.45, 0, 0.45].some((q) => phys.blocked(x - e.nz * q * w + e.nx * 0.45, z + e.nx * q * w + e.nz * 0.45, b.top + 1))) continue;
       const g = !street ? 'u_small' : w < 3.6 && S !== STREETS.c ? 'g_house' : pick(r, S.ground);
-      props.add(g, x, b.top, z, e.heading, k, tint);
-      if (/shutter|shop|cloth|tea/.test(g)) props.add('sign', x + e.nx * (DEPTH + 0.13), b.top + 2.8, z + e.nz * (DEPTH + 0.13), e.heading, [w * 0.92, 0.46, 1], pick(r, signs.trades));
+      if (b.open?.edge !== e) props.add(g, x, b.top, z, e.heading, k, tint);
+      if (b.open?.edge === e ? b.open.name !== 'in_haveli' : /shutter|shop|cloth|tea/.test(g)) props.add('sign', x + e.nx * (DEPTH + 0.13), b.top + 2.8, z + e.nz * (DEPTH + 0.13), e.heading, [w * 0.92, 0.46, 1], pick(r, food || b.open?.name === 'in_food' ? signs.eat : b.open?.edge === e ? signs.cloth : signs.trades));
       for (let f = 1; f < b.floors; f++) props.add(!street ? (r() < 0.7 ? 'u_small' : 'u_grille') : r() < 0.7 ? style : pick(r, S.upper), x, b.top + f * H, z, e.heading, k, tint);
       props.add(top, x, b.top + b.floors * H, z, e.heading, k, tint);
     }

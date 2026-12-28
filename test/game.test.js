@@ -96,3 +96,19 @@ test('Lahore models: the prayer hall, gates and steps can be walked', () => {
   }
   assert.ok(Math.hypot(q.x + 80, q.z - 1) < 0.5 && Math.abs(y - 4.9) < 0.01, `stopped at ${q.x.toFixed(1)}, ${q.z.toFixed(1)}, height ${y.toFixed(2)}`);
 });
+
+test('Lahore houses: every stair leads up to the roof, and walls hold', () => {
+  const rooms = JSON.parse(fs.readFileSync('public/models/lahore/rooms.json'));
+  for (const [name, body] of Object.entries(rooms)) {
+    const p = new Physics({ half: 400, cell: 20, n: 41 }, new Float32Array(41 * 41)), floors = name === 'in_shop' ? 2 : 3, q = { x: 0.4, z: 2 };
+    for (const [poly, a, b] of body.solids) p.addSolid(poly, a, b);
+    for (const r of body.ramps) p.addRamp(r);
+    let y = 0;
+    const walk = (x, z) => { for (let i = 0; i < 300 && Math.hypot(x - q.x, z - q.z) > 0.15; i++) { const d = Math.hypot(x - q.x, z - q.z); q.x += ((x - q.x) / d) * 0.1; q.z += ((z - q.z) / d) * 0.1; p.collide(q, 0.35, y, 1.75); y = p.floor(q.x, q.z, y); } };
+    walk(0.4, -0.9);
+    for (let f = 0; f < floors; f++) { walk(-1.75, -2); walk(-2.85, -2.15); walk(-2.85, -7.75); walk(-1.75, -7.8); if (f < floors - 1) walk(-1.75, -2); }
+    assert.ok(Math.abs(y - floors * 3.2) < 0.05, `${name} ended at height ${y.toFixed(2)}`);
+    walk(8, -7.8);
+    assert.ok(q.x < 3.5, `${name}: the parapet holds`);
+  }
+});

@@ -6,6 +6,7 @@ import { signSheet } from './signs.js';
 import { kit } from './kit.js';
 import { inside } from './physics.js';
 import { frontage, loadFronts } from './fronts.js';
+import { hollow } from './rooms.js';
 import { rng } from './textures.js';
 
 const pick = (r, a) => a[(r() * a.length) | 0];
@@ -16,9 +17,9 @@ const hex = (t) => new THREE.Color().setRGB(...t.map((v) => Math.min(v * 0.8, 1)
 const STYLE = { a: ['flats'], o: ['fins', 'arches', 'ribbon', 'fins'], s: ['school'], m: ['arches'], w: ['brick', 'plaster', 'brick', 'plaza'], r: ['plaster', 'plaster', 'brick', 'stone'] };
 
 export function buildCity(scene, map, phys, roads, landmarks, fronts) {
-  const props = new Props(scene), signs = signSheet(map, roads), shell = new Shell(), r = rng(9), drive = (q) => q.drive;
+  const props = new Props(scene), signs = signSheet(map, roads, !!fronts), shell = new Shell(), r = rng(9), drive = (q) => q.drive;
   kit(props, signs);
-  if (fronts) loadFronts(props, fronts);
+  if (fronts) loadFronts(props, fronts.walls, fronts.rooms);
   const ctx = { map, phys, roads, props, signs, shell, r, drive };
   landmarks(ctx, scene);
   // Give each real shop to the nearest market building.
@@ -27,7 +28,7 @@ export function buildCity(scene, map, phys, roads, landmarks, fronts) {
   // 'f' has a Blender model of its own.
   const list = map.buildings.flatMap((b, i) => (map.kinds[i] === 'f' ? [] : [footprint(b, map.kinds[i] === 'z' ? 'c' : map.kinds[i], phys)]));
   // Every building goes in before any detail, so that walls and porches can keep clear of the neighbours.
-  for (const b of list) phys.addSolid(b.p, b.base - 0.5, b.y1);
+  for (const b of list) b.solid = phys.addSolid(b.p, b.base - 0.5, b.y1);
   for (const b of list) {
     // Lahore's streets get modelled fronts; the plain wall behind them is what you see from far away.
     if (fronts && b.floors < 6 && !/[msa]/.test(b.kind)) { frontage(ctx, b); shape(ctx, b); row(ctx, b); continue; }
@@ -35,6 +36,7 @@ export function buildCity(scene, map, phys, roads, landmarks, fronts) {
   }
   streets(ctx);
   places(ctx);
+  for (const b of list) if (b.open) hollow(b, phys, fronts.bodies);
   scene.add(shell.finish());
   props.finish();
   return props;
@@ -66,10 +68,11 @@ function shape({ shell, r }, b) {
     const from = curved ? run : undefined; run += e.len;
     // On a slope the modelled front stands on a plain footing.
     if (b.plinth && b.top > deep + 0.6) shell.wall(C, e.ax, e.az, e.bx, e.bz, deep, b.top, b.top, L.blank, [0.42, 0.39, 0.35], 0.7);
+    if (b.open?.edge === e) { shell.wall(C, e.ax, e.az, e.bx, e.bz, b.top + 3.2, b.y1, b.top, L[style], b.tint); continue; }
     if (shops) shell.wall(C, e.ax, e.az, e.bx, e.bz, y0, shops, b.top + 0.3, tall ? L.showroom : L[front], b.tint, 0.85, from);
     if (!shops || b.y1 > shops + 1) shell.wall(C, e.ax, e.az, e.bx, e.bz, shops || y0, b.y1, shops || b.top, L[style], b.tint, shops ? 1 : 0.74, from);
   }
-  shell.lid(C, b.p, b.y1 - 0.75);
+  if (!b.open) shell.lid(C, b.p, b.y1 - 0.75);
 }
 
 const nextTo = (e, along, out) => [e.mx + (e.bx - e.ax) * along + e.nx * out, e.mz + (e.bz - e.az) * along + e.nz * out];
@@ -123,7 +126,7 @@ function house({ phys, roads, props, r, drive }, b) {
 }
 
 function row({ props, r }, b) {
-  if (r() < 0.6) props.add('tank', b.cx, b.y1 - 0.75, b.cz, b.edges[0].heading, undefined, pick(r, [0x2d5f94, 0x20242a, 0xd9d9d2]));
+  if (!b.open && r() < 0.6) props.add('tank', b.cx, b.y1 - 0.75, b.cz, b.edges[0].heading, undefined, pick(r, [0x2d5f94, 0x20242a, 0xd9d9d2]));
 }
 
 function market({ phys, roads, props, signs, r, drive }, b, named) {
