@@ -247,7 +247,7 @@ function places({ map, phys, roads, props, signs, r, drive }) {
       const kx = o.x + Math.cos(h) * -6.5, kz = o.z - Math.sin(h) * -6.5, ky = phys.terrain(kx, kz);
       if (roads.nearest(kx, kz, drive).gap < 1.8 || phys.blocked(kx, kz, ky + 1)) continue;
       props.add('kiosk', kx, ky, kz, h, undefined, pick(r, [0x9c2f2a, 0x2c5f8f, 0x3b7a4e, 0xc99a34]));
-      props.add('sign', kx + Math.sin(h) * 1.0, ky + 2.78, kz + Math.cos(h) * 1.0, h, [2.2, 0.55, 1], pick(r, signs.trades));
+      props.add('sign', kx + Math.sin(h) * 1.0, ky + 2.78, kz + Math.cos(h) * 1.0, h, [2.2, 0.55, 1], signs.trades[pick(r, [4, 13, 16, 24])]);
       post(phys, kx, kz, 1.2, ky, 2.6);
     } else if (kind === 'fuel') {
       if (pumps.some(([a, b]) => Math.hypot(a - x, b - z) < 60)) continue;
