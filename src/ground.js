@@ -124,7 +124,7 @@ export function kerbs(roads, phys) {
         if (roads.nearest(b.x, b.z, (q) => q.drive).gap < W * 0.6) { last = null; continue; }
         const y = phys.terrain(a.x, a.z) + 0.02, now = [a.x, y, a.z, a.x, y + H, a.z, b.x, y + H, b.z, b.x, y - 0.1, b.z];
         if (last) {
-          const key = `${Math.floor(a.x / 700)}|${Math.floor(a.z / 700)}`, C = chunks.get(key) || chunks.set(key, { pos: [], uv: [] }).get(key), u0 = (s - STEP) / 1.6, u1 = s / 1.6;
+          const key = `${Math.floor(a.x / 1400)}|${Math.floor(a.z / 1400)}`, C = chunks.get(key) || chunks.set(key, { pos: [], uv: [] }).get(key), u0 = (s - STEP) / 1.6, u1 = s / 1.6;
           for (let f = 0; f < 3; f++) { const p = (q, k) => q.slice(k * 3, k * 3 + 3), v0 = f / 3, v1 = (f + 1) / 3; C.pos.push(...p(last, f), ...p(now, f), ...p(now, f + 1), ...p(last, f), ...p(now, f + 1), ...p(last, f + 1)); C.uv.push(u0, v0, u1, v0, u1, v1, u0, v0, u1, v1, u0, v1); }
         }
         last = now;
