@@ -1,7 +1,7 @@
 // The two cities. Everything that differs between them is here; the rest of the game does not know which one it is in.
 import { buildMosque, toWorld, toLocal } from './mosque.js';
 import { landmarks } from './landmarks.js';
-import { buildLahore } from './lahore.js';
+import { buildLahore, MODELS } from './lahore.js';
 
 const near = (sights) => (x, z) => sights.find(([, a, b, r]) => Math.hypot(x - a, z - b) < r)?.[0];
 
@@ -30,7 +30,7 @@ export const CITIES = {
   },
   lahore: {
     name: 'Lahore', map: 'data/lahore.json', heights: 'data/lahore.bin', plate: 'PUNJAB',
-    monument: (scene, phys, map, roads) => buildLahore(scene, phys, map, roads),
+    monument: buildLahore, models: MODELS,
     landmarks() {},
     lawn: [0, 0, 150],
     park(bay, sports) {
@@ -41,7 +41,7 @@ export const CITIES = {
     stroll: () => { const a = Math.random() * 6.283, d = 48 + Math.random() * 55; return [Math.cos(a) * d, Math.sin(a) * d]; },
     indoors: () => false,
     outline: Array.from({ length: 20 }, (_, i) => [Math.cos((i / 20) * 6.283) * 32, Math.sin((i / 20) * 6.283) * 32]),
-    place: near([['Minar-e-Pakistan', 0, 0, 90], ['Azadi Chowk', -325, 140, 120], ['Badshahi Mosque', 62, 486, 100], ['Hazuri Bagh', 219, 455, 48], ['Alamgiri Gate, Lahore Fort', 298, 443, 26], ['Lahore Fort', 511, 330, 190], ['Food Street, Fort Road', 225, 640, 60], ['Wazir Khan Mosque', 1338, 1030, 55], ['Delhi Gate', 1596, 1155, 45], ['Data Darbar', -486, 1525, 70], ['Greater Iqbal Park', 120, 40, 330]]),
+    place: near([['Minar-e-Pakistan', 0, 0, 90], ['Azadi Chowk', -325, 140, 120], ['Tomb of Allama Iqbal', 172, 510, 14], ['Samadhi of Ranjit Singh', 169, 356, 20], ['Roshnai Gate', 203, 380, 12], ['Hazuri Bagh', 219, 455, 62], ['Alamgiri Gate, Lahore Fort', 298, 443, 26], ['Lahore Fort', 511, 330, 190], ['Food Street, Fort Road', 225, 640, 60], ['Wazir Khan Mosque', 1338, 1030, 55], ['Delhi Gate', 1596, 1155, 45], ['Data Darbar', -486, 1525, 70], ['Badshahi Mosque', 62, 486, 125], ['Greater Iqbal Park', 120, 40, 330]]),
     beyond: (x, z) => (x > -300 && x < 1750 && z > 560 && z < 1750 ? 'Walled City of Lahore' : 'Lahore'),
   },
 };

@@ -80,3 +80,19 @@ test('Azadi Chowk: cars stay up on the flyover, and traffic below stays below', 
   }
   assert.ok(high > 500, 'the roundabout really is up in the air');
 });
+
+test('Lahore models: the prayer hall, gates and steps can be walked', () => {
+  const at = (n) => JSON.parse(fs.readFileSync(`public/models/lahore/${n}.json`)), p = new Physics({ half: 400, cell: 20, n: 41 }, new Float32Array(41 * 41));
+  const add = ({ solids, ramps }, up) => { for (const [poly, a, b] of solids) p.addSolid(poly, a + up, b + up); for (const r of ramps) p.addRamp({ ...r, y0: r.y0 + up, y1: r.y1 + up }); };
+  add(at('badshahi'), 4.4);
+  // From Hazuri Bagh up the steps, through the gatehouse, across the court, round the pool and up to the mihrab.
+  const q = { x: 118, z: -0.4 };
+  let y = 0;
+  for (const [x, z] of [[76, -0.4], [24, 12], [0, 12], [-50, 1], [-80, 1]]) for (let i = 0; i < 1500 && Math.hypot(x - q.x, z - q.z) > 0.3; i++) {
+    const d = Math.hypot(x - q.x, z - q.z);
+    q.x += ((x - q.x) / d) * 0.1; q.z += ((z - q.z) / d) * 0.1;
+    p.collide(q, 0.35, y, 1.75);
+    y = p.floor(q.x, q.z, y);
+  }
+  assert.ok(Math.hypot(q.x + 80, q.z - 1) < 0.5 && Math.abs(y - 4.9) < 0.01, `stopped at ${q.x.toFixed(1)}, ${q.z.toFixed(1)}, height ${y.toFixed(2)}`);
+});
