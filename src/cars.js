@@ -1,20 +1,19 @@
 // Player driving, ambient traffic and parked cars.
 import * as THREE from 'three';
-import { makeCar, blurRim, PAINTS, TYPES } from './carmodel.js';
+import { blurRim } from './carmodel.js';
+import { makeFleet } from './fleet.js';
 import { makeBike, BIKES } from './bike.js';
 import { makeBus } from './bus.js';
 import { seatRider } from './rider.js';
 
 const GRAVITY = 9.8;
 // top speed (m/s), acceleration, grip
-const FEEL = { sports: [68, 11, 9], sedan: [48, 5.2, 7], hatch: [38, 4.4, 7], suv: [47, 5.4, 6], van: [28, 3.2, 6], mehran: [36, 3.7, 7], cd70: [24, 2.7, 9], cg125: [31, 3.7, 9], bus: [23, 1.7, 7] };
-const PAINT = { van: [0xf2f2ef], mehran: [0xf1f1ee, 0xb9bdc0, 0xf1f1ee, 0x8e9499, 0x8c1518, 0x20345c] };
+const FEEL = { sports: [68, 11, 9], sedan: [48, 5.2, 7], hatch: [38, 4.4, 7], suv: [47, 5.4, 6], van: [28, 3.2, 6], mehran: [36, 3.7, 7], cd70: [24, 2.7, 9], cg125: [31, 3.7, 9], civic: [58, 5.7, 7.5], city: [50, 4.9, 7], alto: [39, 4.1, 7], hilux: [48, 5, 6], sportage: [53, 5.3, 6.5], rick: [16, 2, 6], qingqi: [15, 1.9, 6], loader: [14, 1.6, 6], bus: [23, 1.7, 7] };
 
 export function makeVehicle(type, n = 0) {
   if (BIKES[type]) return new Car(makeBike(type), type.replace('black', ''));
   if (/^(green|blue|red)$/.test(type)) return new Car(makeBus(type), 'bus');
-  const paints = PAINT[type] || PAINTS;
-  return new Car(makeCar(type, paints[n % paints.length]), type);
+  return new Car(makeFleet(type, n), type);
 }
 
 // Centres of the collision circles along a body.
@@ -49,7 +48,7 @@ export class Car {
     if (this.rider) this.rider.visible = false;
     if (!model) return;
     const seats = (this.seats ||= new Map());
-    if (!seats.has(model)) { const r = riderFor(model, this); this.body.add(r); seats.set(model, r); }
+    if (!seats.has(model)) { const r = riderFor(model, this); (this.near || this.body).add(r); seats.set(model, r); }
     this.rider = seats.get(model); this.rider.visible = true;
   }
 
@@ -180,7 +179,7 @@ export class Traffic {
     const mix = game.city.traffic;
     for (let i = 0; i < count; i++) {
       const car = makeVehicle(mix[i % mix.length], i * 5);
-      if (car.bike) car.mount(game.riders[i % game.riders.length]);
+      if (car.pose) car.mount(game.riders[i % game.riders.length]);
       car.mode = 'traffic'; car.group.visible = false;
       game.addCar(car);
     }
@@ -189,7 +188,7 @@ export class Traffic {
   lane(car) {
     const { road } = car.edge;
     // Motorcycles and buses keep to the left edge.
-    if (car.bike) return Math.max(road.w * (road.o ? 0.5 : 0.36) - 0.9, 0.5);
+    if (car.bike || car.T.hire) return Math.max(road.w * (road.o ? 0.5 : 0.36) - 0.6 - car.half, 0.5);
     if (!road.o) return Math.min(road.w * 0.24, 1.9);
     const n = Math.max(1, Math.round(road.w / 3.5));
     return ((n - 1) / 2 - (car.laneNo % n)) * (road.w / n);
@@ -224,7 +223,7 @@ export class Traffic {
       if (car.nudge) { this.slide(car, dt); continue; }
       if ((car.wait -= dt) > 0) { car.v = 0; continue; }
       // Keep a safe gap to whatever is ahead: cars, the player, pedestrians.
-      let target = car.edge.speed;
+      let target = Math.min(car.edge.speed, car.top * 0.8);
       const s = Math.sin(car.heading), c = Math.cos(car.heading), look = 7 + car.v * 1.1;
       for (const o of this.game.obstacles()) {
         if (o === car || Math.abs(o.y - car.y) > 3) continue;
@@ -284,7 +283,11 @@ export class Traffic {
 const seated = new Map();
 function riderFor(model, bike) {
   const key = model.uuid + bike.T.name;
-  if (!seated.has(key)) seated.set(key, seatRider(model, bike.pose, model.userData.helmet));
+  if (!seated.has(key)) {
+    const r = seatRider(model, bike.pose, bike.bike && model.userData.helmet), holder = new THREE.Group();
+    // Car drivers are posed on the middle line and moved over to the right-hand seat.
+    r.position.x = bike.pose.x || 0; holder.add(r); seated.set(key, holder);
+  }
   return seated.get(key).clone();
 }
 
@@ -310,5 +313,5 @@ export function sportsCar(gltf) {
     w.rim = blurRim(mesh, r * 0.72, 0.1, Math.sign(pivot.position.x));
     wheels.push(w);
   }
-  return new Car({ group, body, wheels, T: { ...TYPES.sedan, name: 'sports car', len: 4.4, half: 1.08, r } }, 'sports');
+  return new Car({ group, body, wheels, T: { name: 'sports car', axles: [1.38, -1.3], len: 4.4, half: 1.08, r } }, 'sports');
 }

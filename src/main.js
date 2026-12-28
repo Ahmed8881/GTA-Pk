@@ -9,6 +9,8 @@ import { buildWorld } from './world.js';
 import { CITIES } from './cities.js';
 import { raise } from './flyover.js';
 import { dress } from './dress.js';
+import { loadFleet } from './fleet.js';
+import { issuer } from './plates.js';
 import { makeVehicle, Traffic, sportsCar } from './cars.js';
 import { Player, Crowd } from './people.js';
 import { Audio } from './audio.js';
@@ -79,7 +81,8 @@ async function get(url, kind) {
 async function load(city) {
   game.city = city;
   const gl = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder), model = (n) => gl.loadAsync(`models/${n}.glb`);
-  const [map, raw, sports, ...rest] = await Promise.all([get(city.map, 'json'), get(city.heights, 'arrayBuffer'), model('sports'), model('player'), model('ped1'), model('ped2'), model('ped3'), model('ped4'), loadPhotos()]);
+  const [map, raw, sports, ...rest] = await Promise.all([get(city.map, 'json'), get(city.heights, 'arrayBuffer'), model('sports'), model('player'), model('ped1'), model('ped2'), model('ped3'), model('ped4'), loadPhotos(), model('cars').then(loadFleet)]);
+  issuer(city.plate);
   const built = {};
   const fronts = city.models && await model('lahore/fronts');
   await Promise.all((city.models || []).map(async (n) => { const [gltf, body] = await Promise.all([model(`lahore/${n}`), get(`models/lahore/${n}.json`, 'json')]); built[n] = { gltf, body }; }));
@@ -199,7 +202,7 @@ function nearestCar() {
 }
 function enterCar(car) {
   Object.assign(car, { mode: 'player', nudge: null });
-  if (car.bike) car.mount(game.look);
+  if (car.pose) car.mount(game.look);
   game.car = car;
   game.player.group.visible = false;
   Object.assign(game.view, { yaw: car.heading, idle: 9, pitch: 0.16 });
@@ -217,7 +220,8 @@ function leaveCar(force) {
   }
   Object.assign(p, { heading: car.heading, v: 0, vy: 0, grounded: true });
   Object.assign(car, { mode: 'parked', vx: 0, vz: 0 });
-  if (car.bike) { car.mount(null); car.stand(); }
+  if (car.pose) car.mount(null);
+  if (car.bike) car.stand();
   p.group.visible = true;
   game.car = null;
   game.audio.engine(false, 0, 0, 1); game.audio.horn(false); game.audio.door();
@@ -233,14 +237,15 @@ function follow(dt) {
   const first = v.first;
   if (!car) t.group.visible = !first;
   camera.near = first ? 0.08 : 0.25;
-  if (car) car.body.visible = !(first && car.type !== 'sports' && !car.bike);
-  if (car?.rider) for (const m of car.rider.children) if (/head|opacity/.test(m.material.name)) m.visible = !first;
+  if (car) car.body.visible = !(first && car.type === 'bus');
+  if (car?.rider) car.rider.visible = !first || !!car.bike;
+  if (car?.rider) for (const m of car.rider.children[0].children) if (/head|opacity/.test(m.material.name)) m.visible = !first;
   if (first) {
     if (car && v.idle > 1.2) { const d = Math.atan2(Math.sin(car.heading - v.yaw), Math.cos(car.heading - v.yaw)); v.yaw += d * (1 - Math.exp(-7 * dt)); v.pitch += ((car.bike ? 0.3 : 0.04) - v.pitch) * (1 - Math.exp(-3 * dt)); }
     const s = Math.sin(t.heading), c = Math.cos(t.heading);
     v.bob = (v.bob || 0) + (car ? 0 : t.v * dt * (t.v > 3 ? 2.5 : 4.25));
     const k = car ? 0 : Math.min(t.v / 2, 1), up = Math.sin(v.bob * 2) * 0.022 * k, sway = Math.sin(v.bob) * 0.014 * k;
-    const seat = car?.bike ? [0, car.T.seat + 0.8, 0.1] : car?.type === 'bus' ? [0.7, 2.1, car.T.seatZ] : car ? [car.T.half * 0.42, car.type === 'sports' ? 0.98 : car.T.cab[5] * 0.8, car.type === 'sports' ? 0.1 : 0.12] : [0, 1.66 + up, 0.12];
+    const seat = car?.bike ? [0, car.T.seat + 0.8, 0.1] : car?.type === 'bus' ? [0.7, 2.1, car.T.seatZ] : car?.T.eye ? car.T.eye : car ? [car.T.half * 0.42, 0.98, 0.1] : [0, 1.66 + up, 0.12];
     camera.position.set(t.x - c * seat[0] + s * seat[2] - Math.cos(v.yaw) * sway, t.y + seat[1], t.z + s * seat[0] + c * seat[2] + Math.sin(v.yaw) * sway);
     aim.set(camera.position.x + Math.sin(v.yaw) * Math.cos(v.pitch), camera.position.y - Math.sin(v.pitch), camera.position.z + Math.cos(v.yaw) * Math.cos(v.pitch));
     camera.up.set(0, 1, 0);

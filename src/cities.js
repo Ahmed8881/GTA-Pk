@@ -35,9 +35,9 @@ export const CITIES = {
     lawn: [0, 0, 150],
     park(bay, sports) {
       sports(96, 60, 0.4);
-      ['mehran', 'cd70', 'sedan', 'cg125', 'hatch', 'cd70black', 'van', 'cg125black', 'suv'].forEach((t, i) => bay(t, i, 100 + i * 3.4, 58 - i * 1.4, 0.4));
+      ['rick', 'cd70', 'mehran', 'sedan', 'cg125', 'qingqi', 'civic', 'alto', 'hilux', 'cd70black', 'hatch', 'city', 'loader', 'sportage', 'suv', 'van'].forEach((t, i) => bay(t, i, 100 + i * 3.2, 58 - i * 1.35, 0.4));
     },
-    traffic: ['cd70', 'cg125', 'mehran', 'cd70black', 'sedan', 'cd70', 'hatch', 'cg125black', 'cd70', 'van', 'cg125', 'mehran', 'cd70black', 'sedan', 'cd70', 'red', 'cg125', 'suv', 'cd70'],
+    traffic: ['cd70', 'rick', 'cg125', 'sedan', 'cd70black', 'qingqi', 'alto', 'cd70', 'rick', 'cg125black', 'mehran', 'cd70', 'loader', 'cg125', 'city', 'cd70black', 'rick', 'hatch', 'cd70', 'van', 'qingqi', 'cg125', 'civic', 'red', 'hilux', 'cd70'],
     stroll: () => { const a = Math.random() * 6.283, d = 48 + Math.random() * 55; return [Math.cos(a) * d, Math.sin(a) * d]; },
     indoors: () => false,
     outline: Array.from({ length: 20 }, (_, i) => [Math.cos((i / 20) * 6.283) * 32, Math.sin((i / 20) * 6.283) * 32]),
