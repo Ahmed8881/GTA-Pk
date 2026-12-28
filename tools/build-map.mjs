@@ -1,14 +1,22 @@
-// Builds public/data/{map.json,height.bin} from OpenStreetMap + AWS terrain tiles. Both are free and need no key.
+// Builds a city's map and heights from OpenStreetMap + AWS terrain tiles. Both are free and need no key.
+// Usage: node tools/build-map.mjs [islamabad|lahore]
 import fs from 'node:fs';
 import zlib from 'node:zlib';
 
-export const LAT0 = 33.7297, LON0 = 73.0372; // Faisal Mosque = world origin
-// The map is a square around (CX, CZ), so that it reaches Centaurus, Blue Area, D-Chowk and the Pakistan Monument.
-const CX = 1400, CZ = 800, HALF = 4200, CELL = 20, N = (2 * HALF) / CELL + 1, X0 = CX - HALF, Z0 = CZ - HALF;
+const CITIES = {
+  // Origin Faisal Mosque; reaches Centaurus, Blue Area, D-Chowk and the Pakistan Monument. `flat`: [x, z, level radius, eases out over].
+  islamabad: { lat: 33.7297, lon: 73.0372, cx: 1400, cz: 800, half: 4200, osm: 'osm-city.json', out: ['map.json', 'height.bin'], flat: [[75, -25, 185, 140]], level: [60, 60] },
+  // Origin Minar-e-Pakistan; reaches Azadi Chowk, Badshahi Mosque, the Fort and most of the Walled City.
+  lahore: { lat: 31.5925, lon: 74.3095, cx: 200, cz: 300, half: 1700, osm: 'osm-lahore.json', out: ['lahore.json', 'lahore.bin'], flat: [[0, 0, 170, 120], [62, 486, 125, 60]], level: [0, 0], passes: 26 },
+};
+const NAME = process.argv[2] || 'islamabad', CITY = CITIES[NAME], LAHORE = NAME === 'lahore';
+const LAT0 = CITY.lat, LON0 = CITY.lon, CX = CITY.cx, CZ = CITY.cz, HALF = CITY.half, CELL = 20, N = (2 * HALF) / CELL + 1, X0 = CX - HALF, Z0 = CZ - HALF;
 const MX = Math.cos((LAT0 * Math.PI) / 180) * 111320, MZ = 110940;
 const UA = { 'User-Agent': 'osm-game-builder/1.0' };
 // Hand-modelled in src/mosque.js and src/landmarks.js: Faisal Mosque, Centaurus (mall twice, three towers), Saudi Pak Tower, Parliament.
-const MODELLED = new Set([12715128, 472380415, 472383520, 472380420, 472383521, 472383522, 23520214, 23511096]);
+const MODELLED = new Set([12715128, 472380415, 472383520, 472380420, 472383521, 472383522, 23520214, 23511096,
+  // Lahore (src/lahore.js): Minar-e-Pakistan, Badshahi Mosque, Hazuri Bagh, Alamgiri and Roshnai gates, Samadhi, Iqbal's tomb.
+  232401426, 12271286, 475247487, 605803675, 604159939, 105841052, 291782545, 316466012]);
 const toXZ = (p) => [(p.lon - LON0) * MX, -(p.lat - LAT0) * MZ];
 
 async function cached(name, load) {
@@ -91,7 +99,7 @@ async function buildHeights() {
     }
     return src;
   };
-  const soft = blur(grid, 14), hill = blur(grid, 1);
+  const soft = blur(grid, CITY.passes || 14), hill = blur(grid, 1);
   grid = grid.map((_, k) => {
     const i = k % N, j = (k / N) | 0, a = Math.min(Math.max(i, 2), N - 3), b = Math.min(Math.max(j, 2), N - 3);
     const slope = Math.hypot(soft[b * N + a + 2] - soft[b * N + a - 2], soft[(b + 2) * N + a] - soft[(b - 2) * N + a]) / (4 * CELL);
@@ -99,10 +107,10 @@ async function buildHeights() {
     return soft[k] * (1 - t) + hill[k] * t;
   });
   const at = (x, z) => grid[Math.round((z - Z0) / CELL) * N + Math.round((x - X0) / CELL)];
-  // The mosque sits on a level terrace; flatten it and ease back into the slope.
-  const base = at(60, 60);
-  grid = grid.map((h, k) => {
-    const d = Math.hypot((k % N) * CELL + X0 - 75, ((k / N) | 0) * CELL + Z0 + 25), t = Math.min(Math.max((d - 185) / 140, 0), 1);
+  // Monuments sit on level terraces; flatten them and ease back into the slope.
+  const base = at(...CITY.level);
+  for (const [x, z, r, ease] of CITY.flat) grid = grid.map((h, k) => {
+    const d = Math.hypot((k % N) * CELL + X0 - x, ((k / N) | 0) * CELL + Z0 - z), t = Math.min(Math.max((d - r) / ease, 0), 1);
     return base + (h - base) * t * t * (3 - 2 * t);
   });
   const min = grid.reduce((a, b) => Math.min(a, b));
@@ -144,6 +152,24 @@ function clip(pts) {
 }
 
 // kinds: one letter per building. h house, a flats, c shops and plazas, o offices and government, s school, m mosque.
+// Rounds off a road's corners. The four-point rule keeps every mapped point, so junctions still meet.
+function curve(p) {
+  for (let pass = 0; pass < 2; pass++) {
+    const closed = p.length > 4 && p[0].join() === p.at(-1).join(), n = p.length, out = [];
+    for (let i = 0; i < n - 1; i++) {
+      const a = p[i], b = p[i + 1], o = p[i - 1] || (closed ? p[n - 2] : a), c = p[i + 2] || (closed ? p[1] : b);
+      out.push(a);
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]), turn = (u, v, w) => { const t = Math.atan2(w[0] - v[0], w[1] - v[1]) - Math.atan2(v[0] - u[0], v[1] - u[1]); return Math.abs(Math.atan2(Math.sin(t), Math.cos(t))); };
+      const bend = Math.max(o === a ? 0 : turn(o, a, b), c === b ? 0 : turn(a, b, c));
+      // Straight stretches stay as they are, and so do real right-angled corners.
+      if (len < 5 || bend < 0.05 || bend > 0.9 || Math.hypot(o[0] - a[0], o[1] - a[1]) > len * 5 || Math.hypot(c[0] - b[0], c[1] - b[1]) > len * 5) continue;
+      out.push([0, 1].map((k) => (9 * (a[k] + b[k]) - o[k] - c[k]) / 16));
+    }
+    p = [...out, p.at(-1)];
+  }
+  return p;
+}
+
 function buildFeatures(elements) {
   const map = { buildings: [], kinds: '', roads: [], areas: [], streams: [], pois: [], rounds: [] }, retail = [], schools = [], found = [];
   for (const e of elements) {
@@ -161,7 +187,7 @@ function buildFeatures(elements) {
         if (/proposed|construction|elevator|corridor/.test(t.highway)) continue;
         const closed = p.length > 6 && p[0].join() === p.at(-1).join(), a = closed ? Math.abs(area2(p)) / 2 : 0;
         if (t.junction && a > 60 && a < 12000) map.rounds.push([...p.slice(1).reduce((s, v) => [s[0] + v[0] / (p.length - 1), s[1] + v[1] / (p.length - 1)], [0, 0]), Math.sqrt(a / Math.PI)].map((v) => Math.round(v * 10) / 10));
-        for (const run of clip(p)) map.roads.push({ k: t.highway, n: roadName(t['name:en'] || t.name || ''), o: t.oneway === 'yes' || t.junction === 'roundabout' ? 1 : 0, l: +t.lanes || 0, y: +t.layer || 0, p: q(run) });
+        for (const run of clip(LAHORE ? curve(p) : p)) map.roads.push({ k: t.highway, n: roadName(t['name:en'] || t.name || ''), o: t.oneway === 'yes' || t.junction === 'roundabout' ? 1 : 0, l: +t.lanes || 0, y: +t.layer || 0, p: q(run) });
       } else if (t.waterway) {
         for (const run of clip(p)) map.streams.push({ k: t.waterway, p: q(run) });
       } else if (!MODELLED.has(e.id)) {
@@ -195,6 +221,72 @@ function buildFeatures(elements) {
   return map;
 }
 
+// What only Lahore needs: flyover heights, narrow lanes, the fort and city walls.
+function lahore(map, elements) {
+  const DECK = 7.2, CLIMB = 125, key = (x, z) => `${x},${z}`, up = map.roads.filter((r) => r.y > 0 && /motorway|trunk|primary|secondary|busway/.test(r.k)), links = new Map(), ground = new Set(), far = new Map();
+  for (const r of map.roads) if (!up.includes(r) && /motorway|trunk|primary|secondary|tertiary|residential|busway|service|unclassified/.test(r.k)) for (let i = 0; i < r.p.length; i += 2) ground.add(key(r.p[i], r.p[i + 1]));
+  for (const r of up) {
+    const p = [];
+    for (let i = 0; i < r.p.length; i += 2) {
+      if (i) { const x = r.p[i - 2], z = r.p[i - 1], n = Math.ceil(Math.hypot(r.p[i] - x, r.p[i + 1] - z) / 80); for (let s = 1; s < n; s++) p.push(Math.round(x + ((r.p[i] - x) * s) / n), Math.round(z + ((r.p[i + 1] - z) * s) / n)); }
+      p.push(r.p[i], r.p[i + 1]);
+    }
+    r.p = p;
+    for (let i = 2; i < p.length; i += 2) { const a = key(p[i - 2], p[i - 1]), b = key(p[i], p[i + 1]), d = Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]) / 10; for (const [u, v] of [[a, b], [b, a]]) (links.get(u) || links.set(u, []).get(u)).push([v, d]); }
+  }
+  // Height grows with the distance to the nearest place where the flyover meets the ground.
+  const queue = [];
+  for (const k of links.keys()) if (ground.has(k)) { far.set(k, 0); queue.push(k); }
+  while (queue.length) { const k = queue.shift(); for (const [to, d] of links.get(k)) if (far.get(k) + d < (far.get(to) ?? 1e9) - 0.01) { far.set(to, far.get(k) + d); queue.push(to); } }
+  for (const r of up) { r.h = []; for (let i = 0; i < r.p.length; i += 2) { const t = Math.min((far.get(key(r.p[i], r.p[i + 1])) ?? 1e9) / CLIMB, 1); r.h.push(Math.round(DECK * t * t * (3 - 2 * t) * 100)); } }
+  // The lanes of the Walled City are a few steps wide.
+  for (const r of map.roads) if (/^(living_street|service|residential)$/.test(r.k) && !r.l) r.w = r.k === 'residential' ? 5 : r.k === 'living_street' ? 3.4 : 3;
+  map.walls = [];
+  for (const e of elements) {
+    const t = e.tags || {}, kind = e.id === 105841051 ? 'fort' : /castle_wall|city_wall/.test(t.historic || t.wall || t.barrier || '') ? 'fort' : t.barrier === 'wall' ? 'wall' : '';
+    if (kind && e.geometry) for (const run of clip(e.geometry.map(toXZ))) map.walls.push({ k: kind, p: q(run) });
+    if (e.type === 'node' && t.historic) { const [x, z] = toXZ(e); if (Math.abs(x - CX) < HALF && Math.abs(z - CZ) < HALF && (t['name:en'] || t.name)) map.pois.push(['sight', t['name:en'] || t.name, Math.round(x), Math.round(z), t.historic]); }
+  }
+}
+
+// Rows of narrow houses, wall to wall, along the lanes: how the Walled City is built. Few of them are mapped.
+function fillRows(map) {
+  const SIZE = 30, cells = new Map(), near = (x, z, r, f) => { for (let i = Math.floor((x - r) / SIZE); i <= Math.floor((x + r) / SIZE); i++) for (let j = Math.floor((z - r) / SIZE); j <= Math.floor((z + r) / SIZE); j++) for (const o of cells.get(i * 4096 + j) || []) if (f(o)) return true; return false; };
+  const put = (o, p) => { const xs = p.map((v) => v[0]), zs = p.map((v) => v[1]); for (let i = Math.floor(Math.min(...xs) / SIZE); i <= Math.floor(Math.max(...xs) / SIZE); i++) for (let j = Math.floor(Math.min(...zs) / SIZE); j <= Math.floor(Math.max(...zs) / SIZE); j++) { const k = i * 4096 + j; cells.has(k) ? cells.get(k).push(o) : cells.set(k, [o]); } };
+  const pairs = (a) => { const p = []; for (let i = 0; i < a.length; i += 2) p.push([a[i] / 10, a[i + 1] / 10]); return p; };
+  // Two convex outlines are apart when some edge of either separates them.
+  const apart = (a, b, pad) => [a, b].some((s) => s.some((v, i) => { const w = s[(i + 1) % s.length], l = Math.hypot(w[0] - v[0], w[1] - v[1]) || 1, nx = (w[1] - v[1]) / l, nz = (v[0] - w[0]) / l, on = (p) => p.map((c) => c[0] * nx + c[1] * nz), A = on(a), B = on(b); return Math.max(...A) < Math.min(...B) + pad || Math.max(...B) < Math.min(...A) + pad; }));
+  const W = { motorway: 13, trunk: 11, primary: 11, secondary: 9, tertiary: 8, residential: 5, living_street: 3.4, service: 3, unclassified: 6, busway: 8, pedestrian: 5, footway: 1.6 };
+  for (const b of map.buildings) { const p = pairs(b.slice(1)); put({ p }, p); }
+  for (const r of map.roads) { const p = pairs(r.p), w = (r.w || (r.l ? r.l * 3.5 : W[r.k.replace('_link', '')]) || 2) / 2 + (r.y > 0 ? 1.5 : 0); for (let i = 1; i < p.length; i++) { const [a, b] = [p[i - 1], p[i]], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = ((b[1] - a[1]) / l) * w, nz = ((a[0] - b[0]) / l) * w, s = [[a[0] + nx, a[1] + nz], [b[0] + nx, b[1] + nz], [b[0] - nx, b[1] - nz], [a[0] - nx, a[1] - nz]]; put({ p: s, road: r }, s); } }
+  const keep = [...map.areas.filter((a) => a.k !== 'parking').map((a) => pairs(a.p)), pairs(map.walls.find((w) => w.k === 'fort' && w.p.length > 400)?.p || [])];
+  // The monuments have their own models; nothing is built on or beside them.
+  const clear = ([x, z]) => Math.hypot(x, z) > 330 && !(x > -75 && x < 330 && z > 335 && z < 566) && !(x > 1285 && x < 1390 && z > 990 && z < 1075) && !keep.some((p) => p.length > 3 && within(p, x, z));
+  let n = 0;
+  const seed = (k) => { const v = Math.sin(n * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); };
+  const rank = { tertiary: 0, residential: 1, secondary: 2, primary: 3, living_street: 4, service: 5, unclassified: 6, pedestrian: 7 };
+  for (const r of map.roads.filter((v) => v.k in rank && !(v.y > 0)).sort((a, b) => rank[a.k] - rank[b.k])) {
+    const p = pairs(r.p), hw = (r.w || (r.l ? r.l * 3.5 : W[r.k])) / 2, big = rank[r.k] < 4 && r.k !== 'residential';
+    for (const side of [-1, 1]) for (let i = 1; i < p.length; i++) {
+      const [a, b] = [p[i - 1], p[i]], len = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / len, uz = (b[1] - a[1]) / len;
+      for (let d = 0.3; d < len - 3.2;) {
+        n++;
+        const w = Math.min(big ? 6 + seed(1) * 8 : r.k === 'residential' ? 6 + seed(1) * 5 : 4.6 + seed(1) * 4.8, len - d - 0.2), dep = big ? 10 + seed(2) * 6 : 6.5 + seed(2) * 5.5, off = hw + (big ? 2.6 : 0.45);
+        if (w < 3) break;
+        const at = (u, v) => [a[0] + ux * (d + u) - uz * v * side, a[1] + uz * (d + u) + ux * v * side], s = [at(0, off), at(w, off), at(w, off + dep), at(0, off + dep)];
+        const mid = at(w / 2, off + dep / 2);
+        if (Math.abs(mid[0] - CX) > HALF - 40 || Math.abs(mid[1] - CZ) > HALF - 40 || !s.every(clear) || near(mid[0], mid[1], 12, (o) => !apart(s, o.p, 0.02))) { d += 2.5; continue; }
+        if (area2(s) < 0) s.reverse();
+        const old = mid[0] > -330 && mid[1] > 540, floors = big ? 3 + Math.floor(seed(3) * 2.4) : old ? 2 + Math.floor(seed(3) * 2.8) : 2 + Math.floor(seed(3) * 1.8);
+        map.buildings.push([Math.round((floors * 3.2 + 1) * 10), ...q(s)]); map.kinds += big ? 'z' : old ? 'w' : 'r';
+        put({ p: s }, s);
+        d += w + 0.05;
+      }
+    }
+  }
+  return n && map.kinds.replace(/[^zwr]/g, '').length;
+}
+
 // Cuts drivable roads into the hillside: ground near a road takes the height of the road's centre line.
 function benchRoads(map, data) {
   const src = Float32Array.from(data), best = new Float32Array(N * N).fill(1e9), level = new Float32Array(N * N);
@@ -203,7 +295,7 @@ function benchRoads(map, data) {
     return (src[k] * (1 - u) + src[k + 1] * u) * (1 - v) + (src[k + N] * (1 - u) + src[k + N + 1] * u) * v;
   };
   for (const r of map.roads) {
-    if (!/^(trunk|primary|secondary|tertiary|residential|unclassified|living_street|service|busway)(_link)?$/.test(r.k)) continue;
+    if (!/^(motorway|trunk|primary|secondary|tertiary|residential|unclassified|living_street|service|busway)(_link)?$/.test(r.k) || r.h) continue;
     for (let i = 0; i + 3 < r.p.length; i += 2) {
       const [ax, az, bx, bz] = r.p.slice(i, i + 4).map((v) => v / 10), steps = Math.ceil(Math.hypot(bx - ax, bz - az) / 3) || 1;
       for (let s = 0; s <= steps; s++) {
@@ -271,15 +363,16 @@ function fillHouses(map) {
 
 if (process.argv[1]?.endsWith('build-map.mjs')) {
   const [osm, h] = await Promise.all([
-    cached('osm-city.json', () => get('https://overpass-api.de/api/interpreter', { method: 'POST', body: new URLSearchParams({ data: QUERY }) })),
+    cached(CITY.osm, () => get('https://overpass-api.de/api/interpreter', { method: 'POST', body: new URLSearchParams({ data: QUERY }) })),
     buildHeights(),
   ]);
-  const map = buildFeatures(JSON.parse(osm).elements);
-  const generated = fillHouses(map);
+  const elements = JSON.parse(osm).elements, map = buildFeatures(elements);
+  if (LAHORE) lahore(map, elements);
+  const generated = LAHORE ? fillRows(map) : fillHouses(map);
   benchRoads(map, h.data);
   Object.assign(map, { cx: CX, cz: CZ, half: HALF, cell: CELL, n: N, base: h.base });
   fs.mkdirSync('public/data', { recursive: true });
-  fs.writeFileSync('public/data/map.json', JSON.stringify(map));
-  fs.writeFileSync('public/data/height.bin', Buffer.from(h.data.buffer));
+  fs.writeFileSync(`public/data/${CITY.out[0]}`, JSON.stringify(map));
+  fs.writeFileSync(`public/data/${CITY.out[1]}`, Buffer.from(h.data.buffer));
   console.log(`buildings ${map.buildings.length} (${generated} generated), roads ${map.roads.length}, areas ${map.areas.length}, places ${map.pois.length}, streams ${map.streams.length}, elevation ${h.min.toFixed(0)}-${(h.min + h.data.reduce((a, b) => Math.max(a, b)) / 50).toFixed(0)} m, mosque ${(h.min + h.base).toFixed(0)} m`);
 }

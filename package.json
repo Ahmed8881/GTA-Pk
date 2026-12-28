@@ -7,7 +7,7 @@
     "dev": "vite --open",
     "build": "vite build",
     "preview": "vite preview --open",
-    "map": "node tools/build-map.mjs",
+    "map": "node tools/build-map.mjs islamabad && node tools/build-map.mjs lahore",
     "test": "node --test"
   },
   "dependencies": {
