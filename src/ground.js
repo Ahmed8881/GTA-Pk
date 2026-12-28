@@ -6,7 +6,7 @@ import { rng } from './textures.js';
 
 const photos = {};
 export async function loadPhotos() {
-  const names = ['asphalt', 'asphalt_n', 'grass', 'grass_n', 'forest', 'paving', 'paving_n', 'path', 'bark', 'bark_n'], loader = new THREE.TextureLoader();
+  const names = ['asphalt', 'asphalt_n', 'grass', 'grass_n', 'forest', 'paving', 'paving_n', 'path', 'bark', 'bark_n', 'marble', 'marble_n', 'plaster', 'plaster_n', 'brick', 'brick_n'], loader = new THREE.TextureLoader();
   await Promise.all(names.map(async (n) => {
     const t = await loader.loadAsync(`textures/${n}.webp`);
     t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
