@@ -81,13 +81,14 @@ async function load(city) {
   const gl = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder), model = (n) => gl.loadAsync(`models/${n}.glb`);
   const [map, raw, sports, ...rest] = await Promise.all([get(city.map, 'json'), get(city.heights, 'arrayBuffer'), model('sports'), model('player'), model('ped1'), model('ped2'), model('ped3'), model('ped4'), loadPhotos()]);
   const built = {};
+  const fronts = city.models && await model('lahore/fronts');
   await Promise.all((city.models || []).map(async (n) => { const [gltf, body] = await Promise.all([model(`lahore/${n}`), get(`models/lahore/${n}.json`, 'json')]); built[n] = { gltf, body }; }));
   const phys = new Physics(map, Float32Array.from(new Uint16Array(raw), (v) => v / 50)), roads = new Roads(map.roads);
   Object.assign(game, { map, phys, roads });
   makeSky();
   raise(roads, phys);
   game.mosque = city.monument(scene, phys, map, roads, built);
-  const { trees, splat, props } = buildWorld(scene, map, phys, roads, city);
+  const { trees, splat, props } = buildWorld(scene, map, phys, roads, city, fronts);
   trees.finish(renderer, sun, ambient, scene);
   Object.assign(game, { trees, props });
   game.grass = new Grass(scene, map, phys, roads);
@@ -312,6 +313,7 @@ function hud(dt) {
 
 // ---- Main loop ----
 const viewProj = new THREE.Matrix4();
+const ahead = new THREE.Vector3();
 let last = performance.now(), slow = 0, frames = 0, tick = 0, before = 0;
 game.step = (dt) => {
   const input = {
@@ -346,7 +348,8 @@ game.step = (dt) => {
   hud(dt);
   moveSun(f);
   game.trees.update(aim);
-  game.props.update(aim);
+  camera.getWorldDirection(ahead);
+  game.props.update(aim, Math.atan2(ahead.x, ahead.z));
   game.grass.update(dt, aim);
 };
 

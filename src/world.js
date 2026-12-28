@@ -9,8 +9,8 @@ import { flyovers } from './flyover.js';
 
 const SPLAT = 3072;
 
-export function buildWorld(scene, map, phys, roads, city) {
-  const props = buildCity(scene, map, phys, roads, city.landmarks), splat = paintGround(map, phys, roads);
+export function buildWorld(scene, map, phys, roads, city, fronts) {
+  const props = buildCity(scene, map, phys, roads, city.landmarks, fronts), splat = paintGround(map, phys, roads);
   scene.add(terrain(map, phys, splat));
   scene.add(roadMeshes(roads, phys), kerbs(roads, phys));
   const trees = new Trees(map, phys, roads, city.lawn);
