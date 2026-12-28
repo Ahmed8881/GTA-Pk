@@ -7,6 +7,7 @@
     "dev": "vite --open",
     "build": "vite build",
     "preview": "vite preview --open",
+    "models": "node tools/blender/build.mjs",
     "map": "node tools/build-map.mjs islamabad && node tools/build-map.mjs lahore",
     "test": "node --test"
   },
@@ -14,6 +15,7 @@
     "three": "^0.188.0"
   },
   "devDependencies": {
+    "gltfpack": "^1.3.0",
     "playwright-core": "^1.66.1",
     "vite": "^8.4.6"
   }
