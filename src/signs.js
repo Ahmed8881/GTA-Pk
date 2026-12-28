@@ -7,7 +7,11 @@ const TRADES = ['Madina General Store', 'Al-Habib Bakers', 'Shaheen Chemist', 'K
 const ADS = ['ISLAMABAD THE BEAUTIFUL', 'KEEP YOUR CITY GREEN', 'پاکستان زندہ باد', 'MARGALLA HOMES  •  Plots on instalments', 'DOODH PATTI  •  The taste of home', 'Potohar Cement  •  مضبوط پاکستان', 'RAWAL FOODS  •  اصل ذائقہ', 'Save water, save life'];
 const PAINT = [['#a3161c', '#fff'], ['#0d5c36', '#fff'], ['#12326b', '#ffe14a'], ['#f2c31b', '#1a1a1a'], ['#f4f2ec', '#b01218'], ['#17181b', '#f0c050'], ['#0f6f86', '#fff'], ['#6b1f5c', '#fff'], ['#e8681a', '#fff'], ['#f4f2ec', '#0d4c8c']];
 
-export function signSheet(map, roads) {
+// Names that would look out of place in Lahore.
+const LAHORE = { 'Margalla Tailors': 'Anarkali Tailors', 'Capital Mobile Centre': 'Hall Road Mobiles', 'Islamabad Optics': 'Lahore Optics', 'Potohar Property': 'Ravi Property', 'Rawal Dental Clinic': 'Mozang Dental Clinic', 'اسلام آباد بیکرز': 'لاہور بیکرز', 'ISLAMABAD THE BEAUTIFUL': 'LAHORE LAHORE AYE', 'MARGALLA HOMES  •  Plots on instalments': 'RAVI HOMES  •  Plots on instalments', 'Potohar Cement  •  مضبوط پاکستان': 'Punjab Cement  •  مضبوط پاکستان' };
+const EAT = /Biryani|Tea House|Karahi|Tikka|Shinwari|نہاری|چائے/, CLOTH = /Tailors|Fabrics/;
+
+export function signSheet(map, roads, lahore) {
   const c = document.createElement('canvas'); c.width = COLS * W; c.height = ROWS * H;
   const g = c.getContext('2d'), r = rng(31), shops = new Map(), streets = new Map();
   let n = 0;
@@ -21,7 +25,8 @@ export function signSheet(map, roads) {
     if (arrow) { g.font = 'bold 34px Arial'; g.fillText('↑', x + W - 24, y + H / 2); }
     return n++;
   };
-  const ads = ADS.map((t, i) => board(t, PAINT[(i * 3 + 1) % PAINT.length])), trades = TRADES.map((t, i) => board(t, PAINT[i % PAINT.length]));
+  const ads = ADS.map((t, i) => board((lahore && LAHORE[t]) || t, PAINT[(i * 3 + 1) % PAINT.length])), trades = TRADES.map((t, i) => board((lahore && LAHORE[t]) || t, PAINT[i % PAINT.length]));
+  const eat = trades.filter((_, i) => EAT.test(TRADES[i])), cloth = trades.filter((_, i) => CLOTH.test(TRADES[i]));
   const plain = [board('', ['#3a3836', '#3a3836']), board('PSO', ['#0b5a34', '#ffd21c']), board('SHELL', ['#f7c81a', '#c4161c']), board('TOTAL PARCO', ['#f4f2ec', '#c4161c']), board('CALTEX', ['#12606e', '#fff']), board('PETROL', ['#1c3f7c', '#fff'])];
   const landmarks = { centaurus: board('THE CENTAURUS', ['#10222e', '#f3f6f8']), movenpick: board('Mövenpick', ['#2b1d14', '#e9d9b8']), saudipak: board('SAUDI PAK TOWER', ['#e6dcc4', '#5a4522']), metro: board('METRO BUS  •  میٹرو بس', ['#b3151b', '#fff']), stop: board('BUS STOP  •  بس سٹاپ', ['#0d5c36', '#fff']) };
   // Green road boards for the longest named roads.
@@ -37,5 +42,5 @@ export function signSheet(map, roads) {
     s.vertexShader = s.vertexShader.replace('#include <uv_vertex>', `#include <uv_vertex>\nvMapUv = vec2(instanceColor.x + uv.x / ${COLS}.0, 1.0 - instanceColor.y - (1.0 - uv.y) / ${ROWS}.0);`);
     s.fragmentShader = s.fragmentShader.replace('#include <color_fragment>', '');
   };
-  return { mat, ads, trades, plain, shops, streets, landmarks };
+  return { mat, ads, trades, eat, cloth, plain, shops, streets, landmarks };
 }
