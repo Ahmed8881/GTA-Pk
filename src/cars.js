@@ -284,7 +284,11 @@ const seated = new Map();
 function riderFor(model, bike) {
   const key = model.uuid + bike.T.name;
   if (!seated.has(key)) {
-    const r = seatRider(model, bike.pose, bike.bike && model.userData.helmet), holder = new THREE.Group();
+    let r = seatRider(model, bike.pose, bike.bike && model.userData.helmet);
+    // Tall drivers slide down in the seat until cap and roof are clear of each other.
+    const over = bike.pose.roof ? new THREE.Box3().setFromObject(r).max.y - bike.pose.roof : 0;
+    if (over > 0) { const [hx, hy, hz] = bike.pose.hip; r = seatRider(model, { ...bike.pose, hip: [hx, hy - over, hz - over * 0.3] }); }
+    const holder = new THREE.Group();
     // Car drivers are posed on the middle line and moved over to the right-hand seat.
     r.position.x = bike.pose.x || 0; holder.add(r); seated.set(key, holder);
   }

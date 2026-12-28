@@ -85,7 +85,7 @@ export function makeFleet(type, n = 0) {
   } else {
     for (const z of F.axles) for (const s of [1, -1]) wheel(s * (F.half - F.tyre / 2 - 0.018), z);
     const [z, w, floor, x] = F.cabin;
-    pose = { hip: [0, floor + 0.34, z - 0.08], grip: [0.17, floor + 0.52, w], foot: [0.12, floor + 0.08, w + 0.24], x: -x };
+    pose = { hip: [0, floor + 0.34, z - 0.08], grip: [0.17, floor + 0.52, w], foot: [0.12, floor + 0.08, w + 0.24], x: -x, roof: F.h - 0.11 };
     eye = [x, F.h * 0.79, z - 0.02];
   }
   return { group, body, near, wheels, pose, T: { ...F, eye } };
