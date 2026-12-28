@@ -75,10 +75,12 @@ export function frontage(ctx, b) {
       const t = (i + 0.5) / n, x = e.ax + (e.bx - e.ax) * t + e.nx * out, z = e.az + (e.bz - e.az) * t + e.nz * out, k = [w / W, 1, 1];
       // A neighbour may stand against part of this wall; nothing may stick out into it.
       if ([-0.45, 0, 0.45].some((q) => phys.blocked(x - e.nz * q * w + e.nx * 0.45, z + e.nx * q * w + e.nz * 0.45, b.top + 1))) continue;
+      // Where the ground falls away, extra storeys below bring doors and shops down to the street.
+      const down = Math.max(0, Math.floor((b.top - phys.terrain(x + e.nx, z + e.nz) + 1) / H)), y = b.top - down * H;
       const g = !street ? 'u_small' : w < 3.6 && S !== STREETS.c ? 'g_house' : pick(r, S.ground);
-      if (b.open?.edge !== e) props.add(g, x, b.top, z, e.heading, k, tint);
-      if (b.open?.edge === e ? b.open.name !== 'in_haveli' : /shutter|shop|cloth|tea/.test(g)) props.add('sign', x + e.nx * (DEPTH + 0.13), b.top + 2.8, z + e.nz * (DEPTH + 0.13), e.heading, [w * 0.92, 0.46, 1], pick(r, food || b.open?.name === 'in_food' ? signs.eat : b.open?.edge === e ? signs.cloth : signs.trades));
-      for (let f = 1; f < b.floors; f++) props.add(!street ? (r() < 0.7 ? 'u_small' : 'u_grille') : r() < 0.7 ? style : pick(r, S.upper), x, b.top + f * H, z, e.heading, k, tint);
+      if (b.open?.edge !== e) props.add(g, x, y, z, e.heading, k, tint);
+      if (b.open?.edge === e ? b.open.name !== 'in_haveli' : /shutter|shop|cloth|tea/.test(g)) props.add('sign', x + e.nx * (DEPTH + 0.13), y + 2.8, z + e.nz * (DEPTH + 0.13), e.heading, [w * 0.92, 0.46, 1], pick(r, food || b.open?.name === 'in_food' ? signs.eat : b.open?.edge === e ? signs.cloth : signs.trades));
+      for (let f = 1; f < b.floors + down; f++) props.add(!street ? (r() < 0.7 ? 'u_small' : 'u_grille') : r() < 0.7 ? style : pick(r, S.upper), x, y + f * H, z, e.heading, k, tint);
       props.add(top, x, b.top + b.floors * H, z, e.heading, k, tint);
     }
   }
