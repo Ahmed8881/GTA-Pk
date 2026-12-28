@@ -80,7 +80,7 @@ export class Grass {
   }
 
   grows(x, z, y) {
-    if (this.roads.nearest(x, z).gap < 0.35 || this.phys.floor(x, z, y + 60) > y + 0.05) return false;
+    if (this.roads.nearest(x, z).gap < 0.35 || this.phys.collide({ x, z }, 0.4, y, 1) || this.phys.floor(x, z, y + 60) > y + 0.05) return false;
     return !this.bare.some((b) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && inside(b.p, x, z));
   }
 
