@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>GTA-Pk: Islamabad</title>
+  <title>GTA-Pk</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M2 26 16 8l14 18z' fill='%23e8e4d8'/><path d='M5 26V5l1-3 1 3v21zm20 0V5l1-3 1 3v21z' fill='%23d8a83c'/></svg>">
   <link rel="stylesheet" href="/src/style.css">
 </head>
@@ -11,20 +11,27 @@
   <canvas id="view" tabindex="-1"></canvas>
 
   <form id="login" autocomplete="on">
-    <h1>Islamabad</h1>
-    <p>Faisal Mosque and the city around it</p>
+    <h1>Pakistan</h1>
+    <p>Walk, ride and drive through its cities</p>
     <label>Username <input name="user" autocomplete="username" required autofocus></label>
     <label>Password <input name="pass" type="password" autocomplete="current-password" required></label>
     <p id="error" role="alert"></p>
-    <button disabled>Loading the city…</button>
+    <button>Log in</button>
   </form>
+
+  <section id="cities" hidden aria-labelledby="where">
+    <h1 id="where">Where do you want to go?</h1>
+    <p role="status">Pick a city. Only that one is loaded.</p>
+    <button value="lahore"><img src="cities/lahore.webp" alt=""><b>Lahore</b><small>Minar-e-Pakistan, Azadi Chowk and the Walled City</small></button>
+    <button value="islamabad"><img src="cities/islamabad.webp" alt=""><b>Islamabad</b><small>Faisal Mosque, Blue Area and Centaurus</small></button>
+  </section>
 
   <div id="hud" aria-hidden="true">
     <canvas id="map" width="220" height="220"></canvas>
     <div id="speed"><b>0</b> km/h</div>
     <div id="place"></div>
     <div id="hint"></div>
-    <div id="keys"><b>W A S D</b> move · <b>Mouse</b> look · <b>Shift</b> run · <b>Space</b> jump / handbrake · <b>E</b> enter or leave car · <b>V</b> first person · <b>H</b> horn · <b>R</b> back to mosque · <b>K</b> hide keys</div>
+    <div id="keys"><b>W A S D</b> move · <b>Mouse</b> look · <b>Shift</b> run · <b>Space</b> jump / handbrake · <b>E</b> enter or leave car · <b>V</b> first person · <b>H</b> horn · <b>R</b> back to start · <b>K</b> hide keys</div>
   </div>
   <button id="resume" hidden>Paused. Click to continue</button>
   <small id="credit">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a></small>

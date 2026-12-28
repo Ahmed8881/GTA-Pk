@@ -9,11 +9,23 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #9fb4c0; col
 #login input { display: block; width: 100%; margin-top: 5px; padding: 11px 12px; font: inherit; color: #14201f; background: #f7f4ec; border: 2px solid transparent; border-radius: 4px; }
 #login input:focus-visible, button:focus-visible { outline: 3px solid #d8a83c; outline-offset: 1px; }
 #login #error { min-height: 22px; margin: 0 0 8px; color: #ffb4a4; font-size: 14px; }
+body.login { background: linear-gradient(#22343c, #6d7f80 62%, #b59a6c); }
+.login #view { visibility: hidden; }
+#cities { position: fixed; inset: 0; margin: auto; width: min(980px, calc(100vw - 40px)); height: fit-content; max-height: 100vh; overflow: auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(max(280px, 40%), 1fr)); gap: 8px 24px; }
+#cities h1, #cities p { grid-column: 1 / -1; margin: 0; }
+#cities h1 { font-size: clamp(28px, 4vw, 40px); font-weight: 600; }
+#cities p { margin-bottom: 14px; color: #dfe5e2; }
+#cities button { display: flex; flex-direction: column; align-items: stretch; padding: 0 0 18px; color: #f7f4ec; text-align: left; background: rgb(20 30 34 / .88); overflow: hidden; }
+#cities button:hover:enabled, #cities .loading { background: #14201f; box-shadow: 0 0 0 3px #d8a83c; }
+#cities button:disabled:not(.loading) { opacity: .45; }
+#cities img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #40545a; }
+#cities b { display: block; margin: 14px 20px 2px; font-size: 26px; }
+#cities small { display: block; margin: 0 20px; font-size: 14px; font-weight: 400; color: #c8d0cf; }
 button { width: 100%; padding: 13px; font: 600 16px "Segoe UI", system-ui, sans-serif; color: #1c1605; background: #d8a83c; border: 0; border-radius: 4px; cursor: pointer; }
 button:disabled { background: #7d8584; cursor: progress; }
 
 #hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 1px 3px #000; }
-.login #hud, body:not(.login) #login { display: none; }
+.login #hud, body:not(.login) :is(#login, #cities), [hidden] { display: none !important; }
 #map { position: absolute; left: 22px; bottom: 22px; width: 200px; height: 200px; border-radius: 50%; border: 3px solid rgb(20 30 34 / .85); }
 #speed { position: absolute; right: 28px; bottom: 24px; font-size: 18px; }
 #speed b { font-size: 58px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
