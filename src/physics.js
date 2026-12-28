@@ -3,7 +3,7 @@ const CELL = 40, STEP = 0.6;
 
 export class Physics {
   constructor(map, heights) {
-    Object.assign(this, { half: map.half, cell: map.cell, n: map.n, heights });
+    Object.assign(this, { half: map.half, x0: (map.cx || 0) - map.half, z0: (map.cz || 0) - map.half, cell: map.cell, n: map.n, heights });
     this.solids = new Map();
     this.ramps = [];
   }
@@ -12,7 +12,7 @@ export class Physics {
 
   // Matches the triangle split used by the terrain mesh, so feet and wheels sit exactly on what is drawn.
   terrain(x, z) {
-    const n = this.n, fx = Math.min(Math.max((x + this.half) / this.cell, 0), n - 1.001), fz = Math.min(Math.max((z + this.half) / this.cell, 0), n - 1.001);
+    const n = this.n, fx = Math.min(Math.max((x - this.x0) / this.cell, 0), n - 1.001), fz = Math.min(Math.max((z - this.z0) / this.cell, 0), n - 1.001);
     const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, h = this.heights, k = j * n + i;
     return u + v <= 1
       ? h[k] + (h[k + 1] - h[k]) * u + (h[k + n] - h[k]) * v

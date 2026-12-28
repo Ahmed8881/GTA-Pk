@@ -1,5 +1,5 @@
 // Road widths, nearest-road lookup and the lane graph that traffic and pedestrians follow.
-const WIDTH = { motorway: 11, trunk: 11, primary: 10.5, secondary: 8, tertiary: 7.5, residential: 6, unclassified: 6, living_street: 5, service: 4.5, pedestrian: 6, track: 3, steps: 2.5, footway: 2, cycleway: 2, path: 1.4, rest_area: 6 };
+const WIDTH = { busway: 7.5, motorway: 11, trunk: 11, primary: 10.5, secondary: 8, tertiary: 7.5, residential: 6, unclassified: 6, living_street: 5, service: 4.5, pedestrian: 6, track: 3, steps: 2.5, footway: 2, cycleway: 2, path: 1.4, rest_area: 6 };
 const SPEED = { trunk: 17, primary: 16, secondary: 13, tertiary: 11 };
 const CELL = 40;
 
@@ -16,6 +16,7 @@ export class Roads {
     this.grid = new Map();
     this.nodes = new Map();
     this.edges = [];
+    this.areas = new Map();
     const uses = new Map();
     this.list = list.map((r) => ({ ...r, w: roadWidth(r), drive: isDrivable(r), pts: Array.from({ length: r.p.length / 2 }, (_, i) => [r.p[i * 2] / 10, r.p[i * 2 + 1] / 10]) }));
     for (const r of this.list) if (r.drive) for (const p of r.pts) uses.set(p.join(), (uses.get(p.join()) || 0) + 1);
@@ -38,6 +39,8 @@ export class Roads {
     const e = { road, pts, cum, len: cum.at(-1), speed: SPEED[road.k] || 8, to: pts.at(-1).join(), from: pts[0].join() };
     if (e.len < 0.5) return;
     this.edges.push(e);
+    // Edges by 200 m square, so that traffic can be placed near the player in a big city.
+    for (const k of new Set(pts.map(([x, z]) => Math.floor(x / 200) * 4096 + Math.floor(z / 200)))) this.areas.has(k) ? this.areas.get(k).push(e) : this.areas.set(k, [e]);
     this.nodes.has(e.from) ? this.nodes.get(e.from).push(e) : this.nodes.set(e.from, [e]);
   }
 
@@ -48,6 +51,25 @@ export class Roads {
         const k = x * 4096 + z;
         this.grid.has(k) ? this.grid.get(k).push(seg) : this.grid.set(k, [seg]);
       }
+  }
+
+  around({ x, z }, r) {
+    const out = new Set();
+    for (let i = Math.floor((x - r) / 200); i <= Math.floor((x + r) / 200); i++) for (let j = Math.floor((z - r) / 200); j <= Math.floor((z + r) / 200); j++) for (const e of this.areas.get(i * 4096 + j) || []) out.add(e);
+    return [...out];
+  }
+
+  // Closest point on any edge that passes the filter, within r metres.
+  snap(x, z, r, filter) {
+    let best = null, d = r;
+    for (const e of this.around({ x, z }, r + 200)) {
+      if (filter && !filter(e.road)) continue;
+      for (let i = 1; i < e.pts.length; i++) {
+        const [ax, az] = e.pts[i - 1], dx = e.pts[i][0] - ax, dz = e.pts[i][1] - az, l = dx * dx + dz * dz || 1, t = Math.min(Math.max(((x - ax) * dx + (z - az) * dz) / l, 0), 1), q = Math.hypot(x - ax - dx * t, z - az - dz * t);
+        if (q < d) { d = q; best = { edge: e, s: e.cum[i - 1] + t * Math.sqrt(l), d: q, side: Math.sign((x - ax) * dz - (z - az) * dx) || 1 }; }
+      }
+    }
+    return best;
   }
 
   // Distance from the nearest road edge (negative = on the road) and that road. Only sees roads within about 6 m.

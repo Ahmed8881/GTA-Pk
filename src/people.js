@@ -43,11 +43,11 @@ export class Player extends Person {
     const mx = input.steer, mz = input.throttle, moving = mx || mz, target = moving ? (input.run ? 6.2 : 1.9) : 0;
     this.v = damp(this.v, target, moving ? 7 : 11, dt);
     if (moving) this.heading = turnTo(this.heading, camYaw + Math.atan2(mx, mz), 11 * dt);
-    const { phys } = game, p = { x: this.x + Math.sin(this.heading) * this.v * dt, z: this.z + Math.cos(this.heading) * this.v * dt }, lim = game.map.half - 40;
+    const { phys } = game, p = { x: this.x + Math.sin(this.heading) * this.v * dt, z: this.z + Math.cos(this.heading) * this.v * dt }, { cx, cz } = game.map, lim = game.map.half - 40;
     phys.collide(p, this.half, this.y, 1.75); phys.collide(p, this.half, this.y, 1.75);
     game.trees.collide(p, this.half);
     for (const car of game.bodies) this.avoidCar(p, car);
-    p.x = THREE.MathUtils.clamp(p.x, -lim, lim); p.z = THREE.MathUtils.clamp(p.z, -lim, lim);
+    p.x = THREE.MathUtils.clamp(p.x, cx - lim, cx + lim); p.z = THREE.MathUtils.clamp(p.z, cz - lim, cz + lim);
     this.x = p.x; this.z = p.z;
     const floor = phys.floor(this.x, this.z, this.y);
     if (this.grounded && input.jump) { this.vy = 4.4; this.grounded = false; }
@@ -75,7 +75,7 @@ export class Player extends Person {
 export class Crowd {
   constructor(game, models, clips, count) {
     this.game = game;
-    this.edges = game.roads.edges.filter((e) => e.len > 40 && /residential|tertiary|living/.test(e.road.k));
+    this.edges = new Set(game.roads.edges.filter((e) => e.len > 40 && /residential|tertiary|living/.test(e.road.k)));
     this.people = [];
     for (let i = 0; i < count; i++) {
       const mosque = i < 7, from = models.filter((m) => !!m.userData.mosque === mosque), m = from[i % from.length], p = new Person(m, clips, m.userData.female ? 'fwalk' : 'walk');
@@ -99,9 +99,9 @@ export class Crowd {
       p.group.visible = true;
       return;
     }
-    const o = {};
-    for (let i = 0; i < 40; i++) {
-      const e = this.edges[(Math.random() * this.edges.length) | 0], s = Math.random() * e.len;
+    const o = {}, from = roads.around(focus, 150).filter((e) => this.edges.has(e));
+    for (let i = 0; i < 40 && from.length; i++) {
+      const e = from[(Math.random() * from.length) | 0], s = Math.random() * e.len;
       roads.at(e, s, p.side * (e.road.w / 2 + 1.1), o);
       const d = Math.hypot(o.x - focus.x, o.z - focus.z);
       if (d < near || d > 150 || phys.blocked(o.x, o.z, phys.terrain(o.x, o.z) + 1)) continue;

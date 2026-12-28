@@ -4,16 +4,17 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { inside } from './physics.js';
 import * as tex from './textures.js';
 import { surface, kerbs, photo } from './ground.js';
+import { buildCity } from './city.js';
 
-const SPLAT = 2048;
+const SPLAT = 3072;
 
 export function buildWorld(scene, map, phys, roads) {
-  const splat = paintGround(map, phys, roads);
+  const props = buildCity(scene, map, phys, roads), splat = paintGround(map, phys, roads);
   scene.add(terrain(map, phys, splat));
-  scene.add(roadMeshes(roads, phys), buildingMeshes(map, phys), lamps(roads, phys), kerbs(roads, phys));
+  scene.add(roadMeshes(roads, phys), kerbs(roads, phys));
   const trees = new Trees(map, phys, roads);
   scene.add(trees.group);
-  return { trees, splat };
+  return { trees, splat, props };
 }
 
 const pathOf = (g, p, k) => { g.beginPath(); for (let i = 0; i < p.length; i += 2) g.lineTo((p[i] / 10) * k, (p[i + 1] / 10) * k); };
@@ -22,18 +23,18 @@ export function slopeAt(phys, x, z) {
   return Math.hypot(phys.terrain(x + 15, z) - phys.terrain(x - 15, z), phys.terrain(x, z + 15) - phys.terrain(x, z - 15)) / 30;
 }
 
-// Paints the whole 5.6 km square into one colour map; the minimap reuses it.
+// Paints the whole 8.4 km square into one colour map; the minimap reuses it.
 function paintGround(map, phys, roads) {
   const c = document.createElement('canvas');
   c.width = c.height = SPLAT;
   const g = c.getContext('2d'), k = SPLAT / (map.half * 2), r = tex.rng(5);
   const n = map.n - 1, tile = SPLAT / n;
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-    const x = (i + 0.5) * map.cell - map.half, z = (j + 0.5) * map.cell - map.half, s = Math.min(slopeAt(phys, x, z) / 0.16, 1), v = r() * 5;
-    g.fillStyle = `rgb(${106 - 56 * s + v},${113 - 49 * s + v},${64 - 30 * s + v})`;
+    const x = (i + 0.5) * map.cell + phys.x0, z = (j + 0.5) * map.cell + phys.z0, s = Math.min(slopeAt(phys, x, z) / 0.16, 1), v = r() * 5;
+    g.fillStyle = `rgb(${96 - 46 * s + v},${113 - 49 * s + v},${56 - 22 * s + v})`;
     g.fillRect(i * tile, j * tile, tile + 1, tile + 1);
   }
-  g.translate(SPLAT / 2, SPLAT / 2);
+  g.translate(-phys.x0 * k, -phys.z0 * k);
   const fill = { wood: 'rgba(56,68,36,.9)', park: 'rgba(84,106,52,.85)', pitch: '#6f9a4a', water: '#4b7480', parking: '#6b6a68' };
   for (const kind of ['park', 'wood', 'pitch', 'parking', 'water']) for (const a of map.areas) if (a.k === kind) { pathOf(g, a.p, k); g.fillStyle = fill[kind]; g.fill(); }
   g.lineJoin = 'round'; g.lineCap = 'round';
@@ -54,7 +55,7 @@ function terrain(map, phys, splat) {
     const pos = [], nor = [], uv = [], idx = [], w = Math.min(S, n - 1 - ci) + 1, h = Math.min(S, n - 1 - cj) + 1;
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
       const a = ci + i, b = cj + j, v = new THREE.Vector3(H(Math.max(a - 1, 0), b) - H(Math.min(a + 1, n - 1), b), 2 * map.cell, H(a, Math.max(b - 1, 0)) - H(a, Math.min(b + 1, n - 1))).normalize();
-      pos.push(a * map.cell - map.half, H(a, b), b * map.cell - map.half); nor.push(v.x, v.y, v.z); uv.push(a / (n - 1), b / (n - 1));
+      pos.push(a * map.cell + phys.x0, H(a, b), b * map.cell + phys.z0); nor.push(v.x, v.y, v.z); uv.push(a / (n - 1), b / (n - 1));
       if (i < w - 1 && j < h - 1) { const q = j * w + i; idx.push(q, q + w, q + 1, q + 1, q + w, q + w + 1); }
     }
     const m = new THREE.Mesh(geometry(pos, uv, idx, nor), mat);
@@ -63,7 +64,7 @@ function terrain(map, phys, splat) {
   }
   // Plain ground beyond the mapped square, so the city fades into haze and not into a void.
   const skirt = new THREE.Mesh(new THREE.RingGeometry(map.half * 0.99, 9000, 4, 1, Math.PI / 4).scale(1.414, 1.414, 1).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x6d7048 }));
-  skirt.position.y = 1;
+  skirt.position.set(map.cx, 1, map.cz);
   group.add(skirt);
   return group;
 }
@@ -86,10 +87,11 @@ function roadMeshes(roads, phys) {
     two: { t: tex.road(2, { dashed: true, edges: true, width: 7.5 }), lift: 0.09, off: -5 },
     main: { t: tex.road(3, { dashed: true, edges: true, width: 10.5 }), lift: 0.11, off: -6 },
   };
-  for (const k of Object.values(kinds)) Object.assign(k, { pos: [], uv: [], idx: [] });
-  const kindOf = (r) => /^(path|track)$/.test(r.k) ? 'dirt' : !r.drive ? 'pave' : /^(primary|trunk)$/.test(r.k) ? 'main' : /^(secondary|tertiary)$/.test(r.k) ? 'two' : 'plain';
+  // Cut into 1 km squares, so that streets out of view are skipped.
+  const part = (kind, [x, z]) => { const c = (kind.parts ||= new Map()), k = `${Math.floor(x / 1000)}|${Math.floor(z / 1000)}`; return c.get(k) || c.set(k, { lift: kind.lift, coarse: !!kind.photo, pos: [], uv: [], idx: [] }).get(k); };
+  const kindOf = (r) => /^(path|track)$/.test(r.k) ? 'dirt' : !r.drive && r.k !== 'busway' ? 'pave' : r.k === 'busway' ? 'plain' : /^(primary|trunk)$/.test(r.k) ? 'main' : /^(secondary|tertiary)$/.test(r.k) ? 'two' : 'plain';
   for (const r of roads.list) {
-    const K = kinds[kindOf(r)], hw = r.w / 2, pts = [];
+    const K = part(kinds[kindOf(r)], r.pts[r.pts.length >> 1]), hw = r.w / 2, pts = [];
     for (let i = 0; i + 1 < r.pts.length; i++) {
       const [a, b] = [r.pts[i], r.pts[i + 1]], len = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(len / (r.drive ? 9 : 14)));
       for (let s = 0; s < n; s++) pts.push([a[0] + ((b[0] - a[0]) * s) / n, a[1] + ((b[1] - a[1]) * s) / n]);
@@ -106,13 +108,13 @@ function roadMeshes(roads, phys) {
       const mitre = Math.min(1 / Math.max(la && lb ? tx * ax + tz * az : 1, 0.5), 1.6), base = K.pos.length / 3;
       for (let c = 0; c <= cols; c++) {
         const f = c / cols, x = p[0] + tz * hw * (1 - 2 * f) * mitre, z = p[1] - tx * hw * (1 - 2 * f) * mitre;
-        K.pos.push(x, phys.terrain(x, z) + K.lift, z); K.uv.push(f, along / (K === kinds.pave || K === kinds.dirt ? 2 : 12));
+        K.pos.push(x, phys.terrain(x, z) + K.lift, z); K.uv.push(f, along / (K.coarse ? 2 : 12));
         if (i && c < cols) { const o = base + c, u = o - cols - 1; K.idx.push(u, u + 1, o, o, u + 1, o + 1); }
       }
     });
     // Round asphalt pads close the gaps where roads meet.
     if (r.drive) for (const p of [r.pts[0], r.pts.at(-1)]) {
-      const P = kinds.plain, base = P.pos.length / 3;
+      const P = part(kinds.plain, p), base = P.pos.length / 3;
       P.pos.push(p[0], phys.terrain(p[0], p[1]) + 0.065, p[1]); P.uv.push(0.5, 0.5);
       for (let s = 0; s <= 12; s++) {
         const a = (s / 12) * Math.PI * 2, x = p[0] + Math.cos(a) * hw, z = p[1] + Math.sin(a) * hw;
@@ -124,89 +126,10 @@ function roadMeshes(roads, phys) {
   const group = new THREE.Group();
   for (const K of Object.values(kinds)) {
     const mat = new THREE.MeshLambertMaterial({ map: K.t, polygonOffset: true, polygonOffsetFactor: K.off, polygonOffsetUnits: K.off * 4 });
-    const m = new THREE.Mesh(geometry(K.pos, K.uv, K.idx), surface(mat, ...(K.photo || ['asphalt', 2.6])));
-    m.receiveShadow = true;
-    group.add(m);
+    surface(mat, ...(K.photo || ['asphalt', 2.6]));
+    for (const c of K.parts?.values() || []) { const m = new THREE.Mesh(geometry(c.pos, c.uv, c.idx), mat); m.receiveShadow = true; group.add(m); }
   }
   return group;
-}
-
-function buildingMeshes(map, phys) {
-  const kinds = ['house', 'brick', 'office'], chunks = new Map(), tanks = [], r = tex.rng(9);
-  const tints = [[1, 0.98, 0.94], [0.98, 0.9, 0.74], [0.88, 0.76, 0.6], [0.78, 0.76, 0.72], [1, 0.93, 0.82], [0.8, 0.64, 0.5], [0.74, 0.79, 0.8]];
-  const bucket = (kind, x, z) => {
-    const k = `${kind}|${Math.floor(x / 700)}|${Math.floor(z / 700)}`;
-    if (!chunks.has(k)) chunks.set(k, { kind, pos: [], uv: [], nor: [], col: [], idx: [] });
-    return chunks.get(k);
-  };
-  for (const b of map.buildings) {
-    const h = b[0] / 10, p = b.slice(1).map((v) => v / 10), n = p.length / 2;
-    let base = 1e9, top = -1e9, cx = 0, cz = 0, area = 0;
-    for (let i = 0; i < n; i++) {
-      const y = phys.terrain(p[i * 2], p[i * 2 + 1]), j = (i + 1) % n;
-      base = Math.min(base, y); top = Math.max(top, y); cx += p[i * 2] / n; cz += p[i * 2 + 1] / n;
-      area += (p[i * 2] * p[j * 2 + 1] - p[j * 2] * p[i * 2 + 1]) / 2;
-    }
-    const y1 = top + h, y0 = base - 0.5, kind = area > 700 ? 'office' : r() < 0.13 ? 'brick' : 'house';
-    phys.addSolid(p, y0, y1);
-    const t = kind === 'brick' ? [1, 1, 1] : tints[(r() * tints.length) | 0], W = bucket(kind, cx, cz), R = bucket('roof', cx, cz);
-    const levels = Math.max(1, Math.round((h - 0.8) / 3.3)), vTop = levels + 0.24;
-    for (let i = 0; i < n; i++) {
-      const j = (i + 1) % n, ax = p[i * 2], az = p[i * 2 + 1], bx = p[j * 2], bz = p[j * 2 + 1], len = Math.hypot(bx - ax, bz - az), o = W.pos.length / 3;
-      if (len < 0.05) continue;
-      // Short walls sample the blank strip beside the window so windows never get squashed.
-      const bays = Math.round(len / 4), u1 = bays ? bays : 0.2, nx = (bz - az) / len, nz = -(bx - ax) / len;
-      W.pos.push(ax, y0, az, bx, y0, bz, bx, y1, bz, ax, y1, az);
-      W.uv.push(0, (y0 - top) / 3.3, u1, (y0 - top) / 3.3, u1, vTop, 0, vTop);
-      for (let c = 0; c < 4; c++) { W.nor.push(nx, 0, nz); const s = c < 2 ? 0.72 : 1; W.col.push(t[0] * s, t[1] * s, t[2] * s); }
-      W.idx.push(o, o + 2, o + 1, o, o + 3, o + 2);
-    }
-    const contour = Array.from({ length: n }, (_, i) => new THREE.Vector2(p[i * 2], p[i * 2 + 1])), o = R.pos.length / 3, ry = y1 - 0.75;
-    for (const v of contour) { R.pos.push(v.x, ry, v.y); R.nor.push(0, 1, 0); R.uv.push(v.x / 6, v.y / 6); R.col.push(1, 1, 1); }
-    for (const f of THREE.ShapeUtils.triangulateShape(contour, [])) R.idx.push(o + f[0], o + f[2], o + f[1]);
-    if (area < 700 && area > 60 && inside(p, cx, cz)) tanks.push([cx, ry, cz, r()]);
-  }
-  const group = new THREE.Group();
-  const mats = { roof: new THREE.MeshLambertMaterial({ map: tex.roof(), vertexColors: true }) };
-  for (const k of kinds) mats[k] = new THREE.MeshLambertMaterial({ map: tex.facade(k), vertexColors: true, side: THREE.DoubleSide });
-  for (const c of chunks.values()) {
-    const m = new THREE.Mesh(geometry(c.pos, c.uv, c.idx, c.nor, c.col), mats[c.kind]);
-    m.castShadow = c.kind !== 'roof'; m.receiveShadow = true;
-    group.add(m);
-  }
-  // Rooftop stair rooms and water tanks, on nearly every house in Islamabad.
-  const room = new THREE.InstancedMesh(new THREE.BoxGeometry(3.2, 2.6, 3).translate(0, 1.3, 0), new THREE.MeshLambertMaterial({ color: 0xb3ab9b }), tanks.length);
-  const tank = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.62, 0.66, 1.5, 10).translate(0, 3.35, 0), new THREE.MeshLambertMaterial({ color: 0xffffff }), tanks.length);
-  const m = new THREE.Matrix4(), c = new THREE.Color();
-  tanks.forEach(([x, y, z, s], i) => {
-    m.makeRotationY(s * 6.28).setPosition(x, y, z);
-    room.setMatrixAt(i, m); tank.setMatrixAt(i, m);
-    tank.setColorAt(i, c.set(s < 0.5 ? 0x2d5f94 : s < 0.75 ? 0x20242a : 0xd9d9d2));
-  });
-  group.add(room, tank);
-  return group;
-}
-
-function lamps(roads, phys) {
-  const at = [], o = {};
-  for (const e of roads.edges) if (/^(primary|secondary)$/.test(e.road.k) && e.road.o)
-    for (let s = 12; s < e.len; s += 38) {
-      roads.at(e, s, e.road.w / 2 + 1.1, o);
-      if (roads.nearest(o.x, o.z, (r) => r.drive).gap > 0.8) at.push([o.x, o.z, o.heading]);
-    }
-  const pole = mergeGeometries([
-    new THREE.CylinderGeometry(0.07, 0.12, 9, 6).translate(0, 4.5, 0),
-    new THREE.BoxGeometry(2.2, 0.08, 0.08).translate(-1.1, 9, 0),
-    new THREE.BoxGeometry(0.7, 0.1, 0.28).translate(-2.3, 8.97, 0),
-  ]);
-  const mesh = new THREE.InstancedMesh(pole, new THREE.MeshLambertMaterial({ color: 0x8d9296 }), at.length), m = new THREE.Matrix4();
-  at.forEach(([x, z, h], i) => {
-    const y = phys.terrain(x, z);
-    mesh.setMatrixAt(i, m.makeRotationY(h).setPosition(x, y, z));
-    phys.addSolid([x - 0.12, z - 0.12, x + 0.12, z - 0.12, x + 0.12, z + 0.12, x - 0.12, z + 0.12], y, y + 9);
-  });
-  mesh.castShadow = true;
-  return mesh;
 }
 
 // Near trees are leaf-card meshes; the rest are single billboards, so tens of thousands of trees stay cheap.
@@ -250,10 +173,10 @@ class Trees {
       const p = a.p.map((v) => v / 10), xs = p.filter((_, i) => i % 2 === 0), zs = p.filter((_, i) => i % 2);
       return { k: a.k, p, ax: Math.min(...xs), bx: Math.max(...xs), az: Math.min(...zs), bz: Math.max(...zs) };
     });
-    const free = (x, z, gap) => Math.abs(x) < half && Math.abs(z) < half && roads.nearest(x, z).gap > gap && !phys.blocked(x, z, phys.terrain(x, z) + 1) && !phys.collide({ x, z }, 1.6, phys.terrain(x, z), 3);
+    const free = (x, z, gap) => Math.abs(x - map.cx) < half && Math.abs(z - map.cz) < half && roads.nearest(x, z).gap > gap && !phys.blocked(x, z, phys.terrain(x, z) + 1) && !phys.collide({ x, z }, 1.6, phys.terrain(x, z), 3);
     const add = (x, z, s, pine) => { sites.push([x, phys.terrain(x, z) - 0.1, z, s, pine ? 1 : 0, r()]); };
     // Margalla forest and mapped woodland: a jittered grid.
-    for (let gz = -half; gz < half; gz += 15.5) for (let gx = -half; gx < half; gx += 15.5) {
+    for (let gz = map.cz - half; gz < map.cz + half; gz += 15.5) for (let gx = map.cx - half; gx < map.cx + half; gx += 15.5) {
       const x = gx + r() * 14, z = gz + r() * 14, area = areas.find((a) => x > a.ax && x < a.bx && z > a.az && z < a.bz && inside(a.p, x, z)), s = slopeAt(phys, x, z);
       if (Math.hypot(x - 75, z + 25) < 190 && !(area?.k === 'wood' && r() < 0.3)) continue;
       const chance = area?.k === 'wood' ? 0.85 : area?.k === 'park' ? 0.2 : area ? 0 : s > 0.07 ? 0.8 : z < -120 ? 0.55 : 0.06;
@@ -262,7 +185,7 @@ class Trees {
     // Tree-lined avenues.
     const o = {};
     for (const e of roads.edges) {
-      const main = /^(primary|secondary|tertiary)$/.test(e.road.k), step = main ? 11 : 26;
+      const main = /^(trunk|primary|secondary|tertiary)$/.test(e.road.k), step = main ? 11 : 26;
       if (!main && !/residential/.test(e.road.k)) continue;
       for (let s = step / 2; s < e.len; s += step) for (const side of e.road.o ? [-1, 1] : [1]) {
         roads.at(e, s + r() * 4, side * (e.road.w / 2 + (main ? 4 + r() * 3 : 2)), o);
@@ -283,7 +206,7 @@ class Trees {
   // Photographs each near tree once, then uses that picture for all the distant ones.
   bake(renderer, sun, ambient, world) {
     const chunks = new Map();
-    for (const t of this.pending) { const k = `${t[4]}|${Math.floor(t[0] / 700)}|${Math.floor(t[2] / 700)}`; chunks.has(k) ? chunks.get(k).push(t) : chunks.set(k, [t]); }
+    for (const t of this.pending) { const k = `${t[4]}|${Math.floor(t[0] / 1400)}|${Math.floor(t[2] / 1400)}`; chunks.has(k) ? chunks.get(k).push(t) : chunks.set(k, [t]); }
     this.pending = null;
     const mats = this.kinds.map((k) => {
       const rt = new THREE.WebGLRenderTarget(256, 256, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, type: THREE.HalfFloatType });

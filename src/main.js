@@ -83,9 +83,9 @@ async function load() {
   makeSky();
   // The mosque comes first: trees and houses check against its solids.
   game.mosque = buildMosque(scene, phys, map.base);
-  const { trees, splat } = buildWorld(scene, map, phys, roads);
+  const { trees, splat, props } = buildWorld(scene, map, phys, roads);
   trees.finish(renderer, sun, ambient, scene);
-  game.trees = trees;
+  Object.assign(game, { trees, props });
   game.grass = new Grass(scene, map, phys, roads);
   // The sky barely lights the world, or shadows wash out, but shiny things still need a bright reflection of it.
   const shiny = (root, k) => root.traverse((o) => { if (o.material?.isMeshStandardMaterial) { o.material.envMap = scene.environment; o.material.envMapIntensity = k; } });
@@ -119,7 +119,10 @@ async function load() {
   game.effects = new Effects(scene, phys);
   game.minimap = makeMinimap(splat, map, roads);
   respawn();
-  renderer.compile(scene, camera);
+  // Shaders compile side by side in the driver; waiting for them one by one took seconds.
+  renderer.debug.checkShaderErrors = import.meta.env.DEV;
+  game.props.update(game.player);
+  await renderer.compileAsync(scene, camera);
 }
 
 function respawn() {
@@ -255,25 +258,31 @@ function follow(dt) {
 
 // ---- HUD ----
 function makeMinimap(splat, map, roads) {
-  const c = document.createElement('canvas'), k = 1600 / (map.half * 2);
-  c.width = c.height = 1600;
+  const c = document.createElement('canvas'), k = 2400 / (map.half * 2), ox = -game.phys.x0 * k, oz = -game.phys.z0 * k;
+  c.width = c.height = 2400;
   const g = c.getContext('2d');
-  g.drawImage(splat, 0, 0, 1600, 1600);
-  g.translate(800, 800); g.lineCap = g.lineJoin = 'round';
+  g.drawImage(splat, 0, 0, 2400, 2400);
+  g.translate(ox, oz); g.lineCap = g.lineJoin = 'round';
   g.fillStyle = '#8d8271';
   for (const b of map.buildings) { g.beginPath(); for (let i = 1; i < b.length; i += 2) g.lineTo((b[i] / 10) * k, (b[i + 1] / 10) * k); g.fill(); }
   for (const r of roads.list) { g.beginPath(); for (const [x, z] of r.pts) g.lineTo(x * k, z * k); g.strokeStyle = r.drive ? (/primary|secondary/.test(r.k) ? '#ffe2a0' : '#f3f1ea') : 'rgba(220,205,170,.5)'; g.lineWidth = r.drive ? Math.max(r.w * k, 1.6) : 0.7; g.stroke(); }
   g.fillStyle = '#fff'; g.strokeStyle = '#2f8f5b'; g.lineWidth = 2.5;
   g.beginPath(); for (const [x, z] of [[-40, -37], [40, -37], [40, 37], [-40, 37]].map((p) => toWorld(...p))) g.lineTo(x * k, z * k); g.closePath(); g.fill(); g.stroke();
-  return { img: c, k };
+  return { img: c, k, ox, oz };
 }
 const mapCtx = $('#map').getContext('2d'), speedEl = $('#speed'), speedNum = $('#speed b'), placeEl = $('#place');
 let hudClock = 0;
+const SIGHTS = [['Faisal Mosque', 70, -25, 170], ['The Centaurus, F-8', 1172, 2419, 110], ['Pakistan Monument', 2890, 4030, 110], ['Saudi Pak Tower, Blue Area', 2431, 1647, 60], ['Parliament House', 5534, -50, 95], ['D-Chowk', 5190, 30, 60]];
+function sectorAt(x, z) {
+  let name = '', d = 1250;
+  for (const p of game.map.pois) if (p[0] === 'place' && /suburb|village/.test(p[4])) { const q = Math.hypot(p[2] - x, p[3] - z) * (p[4] === 'village' ? 3 : 1); if (q < d) { d = q; name = p[1]; } }
+  return name;
+}
 function hud(dt) {
-  const t = game.car || game.player, { img, k } = game.minimap, g = mapCtx, zoom = game.car ? 1.5 : 2.4;
+  const t = game.car || game.player, { img, k, ox, oz } = game.minimap, g = mapCtx, zoom = game.car ? 1.5 : 2.4;
   g.save(); g.fillStyle = '#6d7048'; g.fillRect(0, 0, 220, 220);
   g.translate(110, 130); g.rotate(game.view.yaw + Math.PI); g.scale(zoom, zoom);
-  g.drawImage(img, -(t.x * k + 800), -(t.z * k + 800));
+  g.drawImage(img, -(t.x * k + ox), -(t.z * k + oz));
   g.restore();
   g.save(); g.translate(110, 130); g.rotate(game.view.yaw - t.heading); g.fillStyle = '#e23d2e'; g.strokeStyle = '#fff'; g.lineWidth = 2;
   g.beginPath(); g.moveTo(0, -10); g.lineTo(7, 8); g.lineTo(0, 4); g.lineTo(-7, 8); g.closePath(); g.fill(); g.stroke(); g.restore();
@@ -282,7 +291,8 @@ function hud(dt) {
   speedEl.hidden = !game.car;
   if (game.car) speedNum.textContent = Math.round(Math.hypot(game.car.vx, game.car.vz) * 3.6);
   const near = game.roads.nearest(t.x, t.z, (r) => r.n);
-  placeEl.textContent = Math.hypot(t.x - 70, t.z + 25) < 170 ? 'Faisal Mosque' : near.gap < 6 ? near.road.n : t.z < -350 ? 'Margalla Hills' : 'Islamabad';
+  const sight = SIGHTS.find(([, x, z, r]) => Math.hypot(t.x - x, t.z - z) < r), sector = sectorAt(t.x, t.z);
+  placeEl.textContent = sight ? sight[0] : near.gap < 6 ? near.road.n + (sector ? `, ${sector}` : '') : sector || (t.z < -350 ? 'Margalla Hills' : 'Islamabad');
   const by = !game.car && nearestCar();
   hint.textContent = by ? `Press E to ${by.bike ? 'ride' : 'drive'} the ${by.T.name}` : '';
 }
@@ -324,6 +334,7 @@ game.step = (dt) => {
   hud(dt);
   moveSun(f);
   game.trees.update(aim);
+  game.props.update(aim);
   game.grass.update(dt, aim);
 };
 
@@ -342,7 +353,7 @@ function frame(now) {
     camera.lookAt(aim);
     camera.setViewOffset(innerWidth, innerHeight, innerWidth > 900 ? -innerWidth * 0.14 : 0, 0, innerWidth, innerHeight);
     moveSun({ x: 40, y, z: 0 });
-    game.trees.update(camera.position);
+    game.trees.update(camera.position); game.props.update(camera.position);
     if (sun.shadow.camera.right < 100) setShadow(150);
   }
   if (game.playing && camera.view?.enabled) { camera.clearViewOffset(); setShadow(75); }

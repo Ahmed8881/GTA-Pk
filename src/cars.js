@@ -141,8 +141,8 @@ export class Car {
 
   // Circles along the body against walls, trees and other cars.
   crash(game) {
-    const lim = game.map.half - 40;
-    this.x = THREE.MathUtils.clamp(this.x, -lim, lim); this.z = THREE.MathUtils.clamp(this.z, -lim, lim);
+    const { cx, cz } = game.map, lim = game.map.half - 40;
+    this.x = THREE.MathUtils.clamp(this.x, cx - lim, cx + lim); this.z = THREE.MathUtils.clamp(this.z, cz - lim, cz + lim);
     for (const o of this.circles) {
       const s = Math.sin(this.heading), c = Math.cos(this.heading), p = { x: this.x + s * o, z: this.z + c * o };
       for (const push of [game.phys.collide(p, this.half, this.y, 1.5), game.trees.collide(p, this.half)]) if (push) this.bounce(push, o, game);
@@ -175,8 +175,8 @@ export class Car {
 export class Traffic {
   constructor(game, count) {
     Object.assign(this, { game, count, clock: 0 });
-    this.edges = game.roads.edges.filter((e) => e.len > 25 && !/service|_link/.test(e.road.k));
-    this.wide = this.edges.filter((e) => /primary|secondary/.test(e.road.k) && e.len > 40);
+    this.edges = new Set(game.roads.edges.filter((e) => e.len > 25 && !/service|_link/.test(e.road.k)));
+    this.wide = new Set([...this.edges].filter((e) => /primary|secondary/.test(e.road.k) && e.len > 40));
     // What Islamabad's roads actually carry: mostly Mehrans, motorcycles, Corollas and Cultuses.
     const mix = ['mehran', 'cd70', 'sedan', 'cg125', 'hatch', 'green', 'mehran', 'cd70black', 'van', 'sedan', 'cg125black', 'blue', 'mehran', 'cd70', 'hatch', 'suv', 'red', 'mehran', 'cg125'];
     for (let i = 0; i < count; i++) {
@@ -197,9 +197,9 @@ export class Traffic {
   }
 
   spawn(car, focus, near) {
-    const p = {};
-    for (let i = 0; i < 60; i++) {
-      const from = car.type === 'bus' && this.wide.length ? this.wide : this.edges, e = from[(Math.random() * from.length) | 0], s = Math.random() * e.len;
+    const p = {}, all = this.game.roads.around(focus, 380).filter((e) => this.edges.has(e)), wide = car.type === 'bus' ? all.filter((e) => this.wide.has(e)) : [], from = wide.length ? wide : all;
+    for (let i = 0; i < 60 && from.length; i++) {
+      const e = from[(Math.random() * from.length) | 0], s = Math.random() * e.len;
       this.game.roads.at(e, s, 0, p);
       const d = Math.hypot(p.x - focus.x, p.z - focus.z);
       if (d < near || d > 380 || this.game.cars.some((c) => c !== car && c.group.visible && Math.hypot(c.x - p.x, c.z - p.z) < 14)) continue;
