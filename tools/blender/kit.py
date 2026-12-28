@@ -228,20 +228,21 @@ class Model:
         print('MODEL', self.name, len(me.polygons), 'triangles', len(me.vertices), 'vertices', len(self.solids), 'solids')
         return ob
 
-    def colour(self, me, paint, keep):
+    def colour(self, me, paint, keep, shine=()):
         """Moves plain colours into the vertices, so that all those parts share one material."""
         lin = lambda h: [((v / 255 + .055) / 1.055) ** 2.4 if v > 10 else v / 3294 for v in (int(h[i:i + 2], 16) for i in (1, 3, 5))]
         tone = [lin(paint[n]) if n in paint else [1, 1, 1] for n in self.mats]
-        slot = [keep.index(n) if n in keep else len(keep) for n in self.mats]
+        slot = [keep.index(n) if n in keep else len(keep) + (n in shine) for n in self.mats]
         col = me.color_attributes[0].data
         for p in me.polygons:
             t = tone[p.material_index]
+            low = .7 if self.mats[p.material_index] == 'paint' else .42     # soft shade: corners never go black
             for i in p.loop_indices:
                 c = col[i].color
-                col[i].color = (*((.42 + .58 * c[k]) * t[k] for k in range(3)), 1)     # soft shade: corners never go black
+                col[i].color = (*((low + (1 - low) * c[k]) * t[k] for k in range(3)), 1)
         slots = [slot[p.material_index] for p in me.polygons]
         me.materials.clear()
-        for n in (*keep, 'detail'):
+        for n in (*keep, 'detail', *(['shine'] if shine else [])):
             me.materials.append(bpy.data.materials.get(n) or bpy.data.materials.new(n))
         me.polygons.foreach_set('material_index', slots)
 
