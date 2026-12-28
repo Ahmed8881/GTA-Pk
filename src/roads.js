@@ -6,6 +6,7 @@ const CELL = 40;
 export const isDrivable = (r) => /^(motorway|trunk|primary|secondary|tertiary|residential|unclassified|living_street|service)(_link)?$/.test(r.k);
 
 export function roadWidth(r) {
+  if (r.w) return r.w;
   if (r.k.endsWith('_link')) return 5.5;
   const w = r.l && isDrivable(r) ? Math.max(r.l * 3.4, 4.5) : WIDTH[r.k] || 4;
   return !r.o && /primary|trunk/.test(r.k) && !r.l ? 14 : w;
@@ -93,6 +94,7 @@ export class Roads {
     out.x = a[0] + (b[0] - a[0]) * t + dz * off;
     out.z = a[1] + (b[1] - a[1]) * t - dx * off;
     out.heading = Math.atan2(dx, dz);
+    out.y = edge.ys ? edge.ys[i - 1] + (edge.ys[i] - edge.ys[i - 1]) * t : undefined; // only set on flyovers
     return out;
   }
 

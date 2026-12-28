@@ -6,6 +6,8 @@ export class Physics {
     Object.assign(this, { half: map.half, x0: (map.cx || 0) - map.half, z0: (map.cz || 0) - map.half, cell: map.cell, n: map.n, heights });
     this.solids = new Map();
     this.ramps = [];
+    this.decks = [];
+    this.spans = new Map();
   }
 
   key(x, z) { return Math.floor(x / CELL) * 4096 + Math.floor(z / CELL); }
@@ -37,6 +39,14 @@ export class Physics {
   // Sloped floor from edge centre (x,z) at y1 down along (dx,dz) for `len` metres to y0.
   addRamp(ramp) { this.ramps.push(ramp); }
 
+  // One stretch of flyover from a to b, sloping from ya to yb. Only counts for things already up at its level.
+  addDeck(a, b, ya, yb, half, road) {
+    const dx = b[0] - a[0], dz = b[1] - a[1], len = Math.hypot(dx, dz) || 1e-6, ux = dx / len, uz = dz / len;
+    const d = { road, at(x, z) { const px = x - a[0], pz = z - a[1], s = px * ux + pz * uz; return s < -0.6 || s > len + 0.6 || Math.abs(px * uz - pz * ux) > half ? null : ya + ((yb - ya) * Math.min(Math.max(s, 0), len)) / len; } };
+    this.decks.push(d);
+    for (let i = Math.floor((Math.min(a[0], b[0]) - half) / CELL); i <= Math.floor((Math.max(a[0], b[0]) + half) / CELL); i++) for (let j = Math.floor((Math.min(a[1], b[1]) - half) / CELL); j <= Math.floor((Math.max(a[1], b[1]) + half) / CELL); j++) { const k = i * 4096 + j; this.spans.has(k) ? this.spans.get(k).push(d) : this.spans.set(k, [d]); }
+  }
+
   near(x, z) { return this.solids.get(this.key(x, z)) || []; }
 
   floor(x, z, y) {
@@ -48,6 +58,7 @@ export class Physics {
       const h = r.y1 + (r.y0 - r.y1) * Math.max(along, 0) / r.len;
       if (h > best && h <= y + STEP) best = h;
     }
+    for (const d of this.spans.get(this.key(x, z)) || []) { const h = d.at(x, z); if (h !== null && h > best && h <= y + STEP) best = h; }
     return best;
   }
 

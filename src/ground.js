@@ -17,23 +17,25 @@ export async function loadPhotos() {
 export const photo = (n) => photos[n];
 
 // Lays a photo over a material by world position. It is divided by its own average, so the painted colours keep their overall tone.
-export function surface(mat, name, size, { bump = 0.6, steep } = {}) {
+export function surface(mat, name, size, { bump = 0.6, steep, walls } = {}) {
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, { uPhoto: { value: photos[name] }, uSteep: { value: photos[steep || name] }, uBump: { value: photos[name + '_n'] || null } });
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vGround;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = position.xz;');
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vGround;').replace('#include <begin_vertex>', `#include <begin_vertex>\nvGround = ${walls ? 'abs(normal.y) > 0.6 ? position.xz : vec2(position.x + position.z, position.y)' : 'position.xz'};`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vGround; uniform sampler2D uPhoto, uSteep, uBump;')
       .replace('#include <map_fragment>', `#include <map_fragment>
         vec2 gA = vGround / ${size.toFixed(2)}, gB = mat2(0.8, 0.6, -0.6, 0.8) * vGround / ${(size * 5.3).toFixed(2)};
         ${steep ? 'float hill = smoothstep(0.125, 0.07, diffuseColor.g);' : ''}
         vec3 near = texture2D(uPhoto, gA).rgb / textureLod(uPhoto, gA, 10.0).rgb, far = texture2D(uPhoto, gB).rgb / textureLod(uPhoto, gB, 10.0).rgb;
         ${steep ? 'near = mix(near, texture2D(uSteep, gA).rgb / textureLod(uSteep, gA, 10.0).rgb, hill);' : ''}
+        ${steep ? `// Bare and paved ground keeps the grain of the photo but not its green and pink flecks.
+        near = mix(vec3(dot(near, vec3(0.3333))), near, smoothstep(0.0, 0.05, diffuseColor.g - max(diffuseColor.r, diffuseColor.b)));` : ''}
         // The second, larger and turned copy hides the repeat.
         diffuseColor.rgb *= near * mix(vec3(1.0), far, ${steep ? '0.55' : '0.4'});`);
     if (photos[name + '_n']) s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
         vec2 gN = (texture2D(uBump, gA).xy * 2.0 - 1.0) * ${bump.toFixed(2)};
         normal = normalize(normal + (viewMatrix * vec4(gN.x, 0.0, -gN.y, 0.0)).xyz);`);
   };
-  mat.customProgramCacheKey = () => `surface ${name} ${size} ${bump} ${steep}`;
+  mat.customProgramCacheKey = () => `surface ${name} ${size} ${bump} ${steep} ${walls}`;
   return mat;
 }
 
@@ -115,7 +117,7 @@ export function kerbs(roads, phys) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8;
   const mat = new THREE.MeshLambertMaterial({ map: t, side: THREE.DoubleSide }), chunks = new Map(), STEP = 4, group = new THREE.Group(), H = 0.17, W = 0.2;
   for (const e of roads.edges) {
-    if (!/^(primary|secondary)$/.test(e.road.k)) continue;
+    if (!/^(primary|secondary)$/.test(e.road.k) || e.ys) continue;
     for (const side of e.road.o ? [1, -1] : [1]) {
       let last = null;
       for (let i = 0, n = Math.max(Math.round(e.len / STEP), 1); i <= n; i++) {

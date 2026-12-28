@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { Physics } from '../src/physics.js';
 import { Roads } from '../src/roads.js';
+import { raise } from '../src/flyover.js';
 import { check } from '../src/login.js';
 
 const map = JSON.parse(fs.readFileSync('public/data/map.json'));
@@ -57,4 +58,25 @@ test('traffic drives on the left and can keep going on main roads', () => {
   const real = new Roads(map.roads), main = real.edges.filter((e) => e.road.k === 'primary');
   const stuck = main.filter((e) => !real.next(e) && Math.hypot(...e.pts.at(-1)) < 2300);
   assert.ok(stuck.length <= main.length * 0.03, `${stuck.length} dead ends of ${main.length}`);
+});
+
+test('Azadi Chowk: cars stay up on the flyover, and traffic below stays below', () => {
+  const lahore = JSON.parse(fs.readFileSync('public/data/lahore.json')), bin = fs.readFileSync('public/data/lahore.bin');
+  const p = new Physics(lahore, Float32Array.from({ length: bin.length / 2 }, (_, i) => bin.readUInt16LE(i * 2) / 50)), r = new Roads(lahore.roads);
+  raise(r, p);
+  const up = r.edges.filter((e) => e.ys && /Azadi|Circular/.test(e.road.n)), o = {};
+  let high = 0;
+  assert.ok(up.length > 6);
+  for (const e of up) {
+    let y = r.at(e, 0, 0, o).y;
+    for (let s = 0; s < e.len; s += 0.5) {
+      r.at(e, s, 0, o);
+      const next = p.floor(o.x, o.z, y);
+      assert.ok(Math.abs(next - o.y) < 0.35 && Math.abs(next - y) < 0.12, `${e.road.n} at ${s.toFixed(0)} m: ${y.toFixed(2)} -> ${next.toFixed(2)}`);
+      y = next;
+      const ground = p.terrain(o.x, o.z);
+      if (y - ground > 6) { high++; assert.ok(p.floor(o.x, o.z, ground) < ground + 0.01); }
+    }
+  }
+  assert.ok(high > 500, 'the roundabout really is up in the air');
 });
