@@ -1,11 +1,15 @@
 # GTA-Pk: Lahore and Islamabad
 
-Two Pakistani cities to walk, run and drive through in the browser. You pick one after logging in, and only that one is loaded. No missions, just the city.
+Two Pakistani cities to walk, run and drive through, as a [Godot](https://godotengine.org) game or in the browser. You pick one after logging in, and only that one is loaded. No missions, just the city.
 
 - **Lahore:** 3.4 km square around Azadi Chowk. You start in front of Minar-e-Pakistan. Badshahi Mosque, Hazuri Bagh, the Samadhi of Ranjit Singh, Iqbal's tomb and the front of Lahore Fort are models built to their mapped outlines. About 700 houses, cloth shops and restaurants are open: walk in, climb the stairs, step out on the roof.
 - **Islamabad:** 8.4 km square from Faisal Mosque, where you start, to the Pakistan Monument: sectors E-7 to E-9, F-5 to F-8 and G-6 to G-9, Blue Area, Centaurus, D-Chowk and the Margalla Hills.
 
-## Run it
+## Play the Godot version
+
+Install Godot 4.8 (`winget install GodotEngine.GodotEngine`), then double-click `godot/play.cmd`. Or import `godot/project.godot` in Godot and press F5. A gamepad works too.
+
+## Run it in the browser
 
 Needs [Node.js](https://nodejs.org) 20.19 or newer.
 
@@ -42,7 +46,8 @@ The game opens in your browser. Log in to start.
 - **Open houses:** `src/rooms.js` swaps matching buildings for ones with rooms.
 - **Time of day:** `src/daylight.js`.
 - **Everything else:** plain [Three.js](https://threejs.org), with textures and trees drawn in code.
-- **Tests:** `npm test`
+- **Godot version:** `godot/scripts` is the game in GDScript, `godot/shaders` its materials. The cities in `godot/data` are saved from the finished browser version by `node tools/godot/export.mjs`, so run that again after changing a city.
+- **Tests:** `npm test`, and `godot --headless --path godot -s test.gd`
 
 What is real and what is guessed: streets, building outlines and hills are real data. Most building heights are estimated, facades are generic, and many buildings are generated because nobody has mapped them yet (about 5,200 of 15,000 in Islamabad, and most of the small houses in Lahore). Shop names come from the map where it has them, but not always on the exact building. Landmark shapes are approximations.
 
