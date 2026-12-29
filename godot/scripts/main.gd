@@ -15,7 +15,7 @@ static var known := false # stays logged in when changing city
 
 var shared: Pack; var city_pack: Pack; var city: City; var phys := Phys.new(); var roads := Roads.new(); var world: World
 var cars: Array[Car] = []; var bodies := []; var blocking := []; var plates: Texture2D
-var player: Person; var car: Car; var traffic := Traffic.new(); var crowd := Crowd.new(); var sound := Sound.new(); var effects := Effects.new()
+var player: Person; var car: Car; var traffic := Traffic.new(); var crowd := Crowd.new(); var sound := Sound.new(); var effects: Effects
 var camera := Camera3D.new(); var playing := false; var indoors := false
 var yaw := 0.0; var tilt := 0.12; var dist := 4.0; var idle := 9.0; var now := 4.0; var first := false; var bob := 0.0
 var ui := CanvasLayer.new(); var screen: Control; var hud: Control; var pause: Control
@@ -127,7 +127,7 @@ func start(name_: String) -> void:
 	var H := city_pack.head
 	city = City.new(name_, H.places); phys.setup(city_pack); roads.setup(city_pack, phys)
 	plates = city_pack.texture(H.plates)
-	world = World.new(); world.process_mode = Node.PROCESS_MODE_PAUSABLE; add_child(world); world.add_child(camera); world.add_child(effects)
+	world = World.new(); world.process_mode = Node.PROCESS_MODE_PAUSABLE; add_child(world); world.add_child(camera); effects = Effects.new(); world.add_child(effects)
 	await world.setup(city_pack, phys, roads, tell)
 	await tell.call("Starting the engines", 0.93)
 	var i := 0
