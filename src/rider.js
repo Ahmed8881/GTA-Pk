@@ -57,6 +57,9 @@ export function seatRider(model, pose, helmet) {
     const paint = (g, hex) => { const c = new THREE.Color(hex), a = new Float32Array(g.attributes.position.count * 3); for (let i = 0; i < a.length; i += 3) c.toArray(a, i); return g.setAttribute('color', new THREE.BufferAttribute(a, 3)); };
     out.add(new THREE.Mesh(mergeGeometries([paint(shell, helmet), paint(dark, 0x0a0c0e)]).translate(head.x, head.y + 0.085, head.z + 0.035), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.2, side: THREE.DoubleSide })));
   }
+  // The Godot export poses a real skeleton with this and needs no frozen copy.
+  out.userData.pose = { at: root.position.toArray(), bones: {}, head: bone('Head').getWorldPosition(new THREE.Vector3()).toArray() };
+  root.traverse((o) => { if (o.isBone) out.userData.pose.bones[o.name] = o.quaternion.toArray(); });
   out.traverse((o) => { o.castShadow = o.isMesh; });
   return out;
 }
